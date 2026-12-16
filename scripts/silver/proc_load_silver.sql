@@ -15,6 +15,7 @@ Actions Performed:
     - Removes duplicate customer records.
     - Cleans and standardizes customer attributes.
     - Transforms product keys and product categories.
+    - Standardizes CRM category code CO_PE to ERP category code CO_PD.
     - Calculates product validity end dates using LEAD().
     - Converts integer date values into DATE values.
     - Applies sales and pricing business rules.
@@ -163,6 +164,7 @@ BEGIN
         PRINT '>> Step 2: Inserting transformed product data from Bronze';
         PRINT '>> Applying transformations:';
         PRINT '   - Extracting category ID from product key';
+        PRINT '   - Mapping CRM category code CO_PE to ERP category code CO_PD';
         PRINT '   - Extracting product business key';
         PRINT '   - Replacing NULL product costs with zero';
         PRINT '   - Standardizing product line descriptions';
@@ -182,7 +184,13 @@ BEGIN
         SELECT
             prd_id,
 
-            REPLACE(SUBSTRING(prd_key, 1, 5), '-', '_') AS cat_id,
+            -- Cross-system standardization: CRM uses CO_PE; the ERP master
+            -- identifies the matching Components / Pedals category as CO_PD.
+            CASE
+                WHEN REPLACE(SUBSTRING(prd_key, 1, 5), '-', '_') = 'CO_PE'
+                    THEN 'CO_PD'
+                ELSE REPLACE(SUBSTRING(prd_key, 1, 5), '-', '_')
+            END AS cat_id,
 
             SUBSTRING(prd_key, 7, LEN(prd_key)) AS prd_key,
 
@@ -576,7 +584,8 @@ SELECT
     'erp_px_cat_g1v2',
     (SELECT COUNT_BIG(*) FROM bronze.erp_px_cat_g1v2),
     (SELECT COUNT_BIG(*) FROM silver.erp_px_cat_g1v2),
-    (SELECT COUNT_BIG(*) FROM bronze.erp_px_cat_g1v2);
+    (SELECT COUNT_BIG(*) FROM bronze.erp_px_cat_g1v2)
+        - (SELECT COUNT_BIG(*) FROM silver.erp_px_cat_g1v2);
 
 
 -- ================================================================
@@ -635,4 +644,3 @@ PRINT '================================================';
 PRINT '    SILVER LAYER VALIDATION COMPLETED';
 PRINT '================================================';
 GO
-
