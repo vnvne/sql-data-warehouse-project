@@ -1,4 +1,3 @@
-[data_catalog.md](https://github.com/user-attachments/files/36418258/data_catalog.md)
 
 # Data Catalog
 
@@ -172,7 +171,7 @@ The project uses six CSV datasets: three CRM datasets and three ERP datasets. Th
 | Column | SQL data type | Description |
 |---|---|---|
 | `prd_id` | `INT` | CRM product record/version identifier. |
-| `cat_id` | `NVARCHAR(50)` | Category identifier derived from the first five characters of the source `prd_key`, with `-` replaced by `_`. |
+| `cat_id` | `NVARCHAR(50)` | Category identifier derived from the first five characters of the source `prd_key`, with `-` replaced by `_`; the CRM-derived value `CO_PE` is standardised to the ERP category ID `CO_PD` in Silver. |
 | `prd_key` | `NVARCHAR(50)` | Product business key derived from the source `prd_key` beginning at character position 7. |
 | `prd_nm` | `NVARCHAR(50)` | Product name retained from CRM. |
 | `prd_cost` | `INT` | Product cost; NULL source costs are replaced with `0`. |
@@ -183,7 +182,8 @@ The project uses six CSV datasets: three CRM datasets and three ERP datasets. Th
 
 **Implemented transformations**
 
-- Derives `cat_id` using `REPLACE(SUBSTRING(prd_key, 1, 5), '-', '_')`.
+- Derives the initial `cat_id` using `REPLACE(SUBSTRING(prd_key, 1, 5), '-', '_')`.
+- Applies a cross-system category standardisation rule: `CO_PE` → `CO_PD`. The ERP category master identifies `CO_PD` as `Components / Pedals`; the seven affected CRM products are validated against this record. Bronze retains the original CRM source value.
 - Derives the product business key using `SUBSTRING(prd_key, 7, LEN(prd_key))`.
 - Replaces NULL `prd_cost` with `0` using `ISNULL()`.
 - Standardises product-line codes: `M` → `Mountain`, `R` → `Road`, `S` → `Other Sales`, `T` → `Touring`; other values → `n/a`.
@@ -520,9 +520,13 @@ The Gold fact view contains 19 rows with NULL `order_date`. These values were tr
 
 The two malformed values occur on order `SO69215`. Other product lines for that order have `20131026`, but this is not sufficient evidence to populate the missing dates automatically. No replacement dates were generated. Bronze preserves the original values; Silver and Gold retain NULLs.
 
-### 11.2 Product category identifier mismatch
+### 11.2 Resolved CRM/ERP product-category code mismatch
 
-During project validation, a category mapping discrepancy was identified between CRM-derived product category IDs and the ERP category master: `CO_PE` appears in CRM product data while the ERP category master contains `CO_PD` for the Pedals category. Because the Gold dimension uses a `LEFT JOIN`, unmatched category identifiers result in NULL category attributes. The discrepancy remains unresolved and should not be silently remapped without source/business confirmation.
+The original CRM-derived category identifier for seven pedal products was `CO_PE`, while the ERP category master contains `CO_PD` for `Components / Pedals`. Before standardisation, this caused seven product rows to have NULL category attributes in the Gold product dimension.
+
+**Implemented handling:** `silver.crm_prd_info` now standardises `CO_PE` to `CO_PD`. Bronze remains unchanged and preserves the original source value. After the Silver reload, all seven affected products joined to `silver.erp_px_cat_g1v2` and returned category `Components` and subcategory `Pedals`. The latest Gold validation returned zero products without a category description.
+
+**Governance note:** This is an explicit project-level cross-system mapping supported by the ERP category master and product descriptions. Confirm it with the source-system or business data owner before production use.
 
 ### 11.3 Source and table design limitations
 
@@ -546,9 +550,9 @@ During project validation, a category mapping discrepancy was identified between
 | File | Scope | Checks implemented |
 |---|---|---|
 | `tests/quality_checks_silver` | Silver | CRM customer duplicate/NULL identifier check and name whitespace; product duplicate/NULL ID, product-name whitespace, invalid costs, product-line values and date order; sales date and measure consistency checks; ERP customer birthdate/gender checks; ERP location country inspection; ERP category whitespace and maintenance-value inspection. |
-| `tests/quality_checks_gold` | Gold | Uniqueness of generated customer/product surrogate keys and logical fact-to-dimension connectivity. |
+| `tests/gold/validate_gold.sql` | Gold | Dimension surrogate-key and business-key uniqueness; fact-to-dimension lookups; Silver-to-Gold row-count reconciliation; order/product grain; sales calculation; measure and date quality; product category lookup diagnostics; Bronze source-date diagnostics; fact profile. |
 
-The current test files do not contain every validation performed during development. The following results include additional ad hoc SQL checks run against the current database.
+The Gold validation script provides a repeatable scorecard and exception-detail queries. It must currently be executed manually in SSMS; no CI pipeline or automated SQL test runner is configured. In the latest run, the 19 NULL order dates are reported as a warning. Product category lookup completeness passes after the Silver-layer `CO_PE` → `CO_PD` mapping. The observed validation figures below are a snapshot from the current development database.
 
 ### 12.2 Observed validation snapshot
 
@@ -571,6 +575,8 @@ The current test files do not contain every validation performed during developm
 | NULL order dates | 19 | Source anomalies described above. |
 | NULL shipping dates | 0 | No missing shipping dates in the run. |
 | NULL due dates | 0 | No missing due dates in the run. |
+| Product category lookup gaps | 0 | All seven pedal products matched `CO_PD` (`Components / Pedals`) after Silver standardisation. |
+| Gold validation scorecard | 15 PASS, 1 WARN, 0 FAIL | The only warning is the 19 NULL order dates. |
 
 ### 12.3 Validation interpretation
 
@@ -578,6 +584,7 @@ The current test files do not contain every validation performed during developm
 - A unique `(order_number, product_key)` pair supports the observed order-line grain for the current dataset; it is not a database-enforced uniqueness constraint.
 - A zero sales-calculation mismatch count validates the tested formula for this dataset. It does not independently prove that the source's sales accounting definition is correct.
 - The 19 NULL order dates remain known exceptions, not passed date-quality records.
+- The prior seven-row category lookup gap is resolved in the current Silver transformation by mapping `CO_PE` to `CO_PD`; the latest Gold check returned zero unmatched category descriptions.
 
 ---
 
@@ -601,7 +608,7 @@ For a fresh environment, the dependency order is:
 4. `scripts/silver/ddl_silver.sql` — creates Silver tables.
 5. `scripts/silver/proc_load_silver.sql` — creates and executes the Silver load procedure and includes row-count/sample inspection queries.
 6. `scripts/gold/ddl_gold.sql` — creates the Gold views.
-7. `tests/quality_checks_silver` and `tests/quality_checks_gold` — run the quality checks after the respective layer has loaded.
+7. `tests/quality_checks_silver` and `tests/gold/validate_gold.sql` — run the layer-specific quality checks after Silver and Gold are available. The Gold script also inspects Bronze source-date anomalies, so run it after the full pipeline has loaded.
 
 The SQL files contain `USE DataWarehouse` in the Silver/Gold scripts and/or statements that assume the database and schemas already exist. Execute them in SSMS or a compatible SQL Server client, in the order above. Review the scripts before executing them in any database containing data you need to preserve.
 
@@ -618,7 +625,7 @@ The SQL files contain `USE DataWarehouse` in the Silver/Gold scripts and/or stat
 | `scripts/silver/proc_load_silver.sql` | Silver transformation procedure and post-load checks. |
 | `scripts/gold/ddl_gold.sql` | Gold dimension and fact view definitions. |
 | `tests/quality_checks_silver` | Silver layer quality checks. |
-| `tests/quality_checks_gold` | Gold layer quality checks. |
+| `tests/gold/validate_gold.sql` | Gold layer scorecard, exception details, and fact profile. |
 | `README.md` | Project overview, architecture, setup notes and summary. |
 
 ---
@@ -629,14 +636,14 @@ These are recommendations, not features currently implemented in the repository:
 
 1. Replace `ROW_NUMBER()`-generated view keys with persistent surrogate keys if the model moves to incremental or production use.
 2. Add explicit uniqueness and referential-integrity validation for ERP customer IDs, ERP location IDs, and ERP category IDs before joining them to CRM records.
-3. Resolve or formally document the `CO_PE` versus `CO_PD` category mapping with source/business-owner confirmation.
+3. Obtain source-system or business-owner confirmation for the implemented `CO_PE` → `CO_PD` category mapping before production use, and maintain the rule as governed reference-data standardisation.
 4. Add a reject/quarantine path and an auditable rule for invalid source dates rather than silently relying only on NULL conversion.
 5. Use `TRY_CONVERT` with an explicit date style for safe date parsing and record invalid source values for investigation.
 6. Confirm whether negative prices represent data errors, returns, or credits; avoid applying `ABS()` without an approved business rule.
 7. Use suitable decimal data types if unit prices can contain fractional values.
 8. Add transaction and failure-handling strategy for multi-table Silver refreshes; make the Bronze procedure propagate errors with `THROW`.
 9. Parameterise or externalise CSV paths and document SQL Server service-account file access requirements.
-10. Add the data quality queries currently run manually to version-controlled test scripts and capture expected outcomes.
+10. Extend the validation coverage for remaining Silver checks and integrate the SQL validation scripts into a repeatable CI or orchestration process.
 11. Add a date dimension and define date roles (order, shipping, due) if required by reporting use cases.
 12. Add source file/version metadata, load batch identifiers, and row-level audit fields if lineage and replay requirements grow.
 
