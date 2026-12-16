@@ -1,10 +1,11 @@
+
 # SQL Data Warehouse Project
 
 A SQL Server data warehouse built with a **Bronze, Silver, and Gold** architecture. The project loads six CRM and ERP source datasets, applies data cleansing and transformation rules, integrates customer and product information, and exposes an analytics-ready **Star Schema** through three Gold views.
 
 The repository demonstrates practical data engineering and analytics engineering concepts, including CSV ingestion, stored procedures, data quality checks, SQL transformations, window functions, data integration, dimensional modelling, fact-table grain, surrogate keys, and data lineage.
 
-> **Project status:** The Bronze and Silver table structures and load procedures are implemented. The Gold customer and product dimensions and sales fact view are implemented. The current sample dataset has passed the documented structural, matching, grain, and sales-calculation checks. Nineteen invalid source order-date values remain represented as `NULL` in Silver and Gold, and a CRM-to-ERP product-category identifier mismatch remains unresolved. Power BI reporting is a future step and is not included in the current implementation.
+> **Project status:** The Bronze and Silver table structures and load procedures are implemented. The Gold customer and product dimensions and sales fact view are implemented. The latest Gold validation run recorded **15 PASS, 1 WARN, and 0 FAIL**. The seven Pedals products now map successfully to the ERP category master through a Silver-layer standardisation rule (`CO_PE` → `CO_PD`). Nineteen invalid source order-date values remain represented as `NULL` in Silver and Gold. Power BI reporting is a future step and is not included in the current implementation.
 
 ---
 
@@ -224,7 +225,7 @@ sql-data-warehouse-project-main/
 │   └── placeholder                 # Source CSV files are not included
 │
 ├── docs/
-│   ├── data_catalog.md             # Currently an empty placeholder
+│   ├── data_catalog.md             # Table, column, transformation, and lineage reference
 │   └── placeholder
 │
 ├── scripts/
@@ -243,7 +244,8 @@ sql-data-warehouse-project-main/
 │   └── placeholder
 │
 ├── tests/
-│   ├── quality_checks_gold        # Gold validation queries (no .sql extension)
+│   ├── gold/
+│   │   └── validate_gold.sql      # Gold scorecard, exception details, and fact profile
 │   ├── quality_checks_silver      # Silver validation queries (no .sql extension)
 │   └── placeholder
 │
@@ -251,7 +253,7 @@ sql-data-warehouse-project-main/
 └── README.md
 ```
 
-**Repository observations:** The `datasets/` directory does not currently contain the six CSV files. The `docs/data_catalog.md` file is present but empty in the supplied archive. The two quality-check files are present without `.sql` extensions. The README describes the scripts that exist in the archive and does not assume that separate inspection or per-table transformation scripts are committed.
+**Repository observations:** The `datasets/` directory does not currently contain the six CSV files. The `docs/data_catalog.md` file documents the source datasets, Bronze and Silver tables, Gold views, transformations, keys, and lineage. Gold validation is organised under `tests/gold/validate_gold.sql`. The existing Silver quality-check file remains at `tests/quality_checks_silver` without a `.sql` extension. The README describes the scripts that exist in the repository and does not assume that separate inspection or per-table transformation scripts are committed.
 
 ---
 
@@ -368,14 +370,14 @@ After the relevant layer is loaded and the Gold views are created, execute:
 
 ```text
 tests/quality_checks_silver
-tests/quality_checks_gold
+tests/gold/validate_gold.sql
 ```
 
-Both files contain T-SQL but currently have no `.sql` extension. They should be opened and executed in a query window connected to `DataWarehouse`.
+Both files contain T-SQL and should be opened and executed in a query window connected to `DataWarehouse`. The Gold validation script includes its own `USE DataWarehouse` statement. The existing Silver check file still has no `.sql` extension.
 
-The Silver checks cover selected key, whitespace, standardisation, cost, product-date, sales, birthdate, country, and category checks. The Gold checks cover uniqueness of generated dimension keys and fact-to-dimension connectivity.
+The Silver checks cover selected key, whitespace, standardisation, cost, product-date, sales, birthdate, country, and category checks. The Gold script produces a scorecard with `PASS`, `FAIL`, and `WARN` statuses, a fact-table profile, and detail queries for duplicate keys, unmatched dimensions, duplicate fact grain, calculation errors, invalid measures, missing dates, category lookup gaps, and malformed Bronze order dates.
 
-> The committed test files do not yet contain every validation performed during development. Additional Gold checks described in [Validation results](#validation-results), including business-key uniqueness, row-count reconciliation, fact grain, and sales calculations, were run separately during the project.
+The Gold script is a repeatable, manually executed SQL validation script. It is not currently connected to a CI pipeline or a test orchestration framework. In the latest run, the 19 known NULL order dates are reported as a warning. The product category lookup check now passes after the Silver-layer `CO_PE` to `CO_PD` standardisation; any future unmatched category codes will still be reported for investigation.
 
 ### Execution order summary
 
@@ -685,6 +687,8 @@ The following results were observed while validating the current development dat
 | Gold fact records | 60,398 | Same row count as Silver sales |
 | Duplicate `(order_number, product_key)` groups | 0 | Supports the observed fact grain |
 | Sales calculation mismatches | 0 | Every checked row satisfies `sales_amount = quantity * price` |
+| Product category lookup gaps | 0 | All seven Pedals products matched the ERP category master after the Silver mapping `CO_PE` → `CO_PD` |
+| Gold validation scorecard | 15 PASS, 1 WARN, 0 FAIL | The only warning is the 19 NULL order dates |
 
 ### Gold fact profile
 
@@ -705,14 +709,16 @@ The following results were observed while validating the current development dat
 
 The sales total is shown as a numeric amount only. No currency label is assigned because the data currency is not documented in the repository.
 
-### Important distinction: committed tests vs. development checks
+### Important distinction: repeatable SQL checks vs. automated test execution
 
-The repository currently contains two committed quality-check scripts:
+The repository currently contains these validation scripts:
 
 - `tests/quality_checks_silver`
-- `tests/quality_checks_gold`
+- `tests/gold/validate_gold.sql`
 
-The Gold file checks uniqueness of `customer_key` and `product_key`, then checks for fact records without corresponding dimension records. During development, additional queries were also run manually to validate business-key uniqueness, row-count reconciliation, fact grain, sales calculations, and fact profile metrics. Those manual checks are documented in this README but are not all included in the committed Gold test file yet.
+The Gold script consolidates the checks performed during development, including surrogate-key and business-key uniqueness, fact-to-dimension lookups, Silver-to-Gold row-count reconciliation, order/product grain, sales arithmetic, measure quality, date quality, and category lookup diagnostics. It also reports a profile of the current Gold fact view.
+
+These checks are repeatable, but they still require a person to execute the SQL script and review its result sets in SSMS. No CI pipeline, scheduled test runner, or automated pass/fail deployment gate is configured. The latest scorecard contains 15 `PASS`, 1 `WARN`, and 0 `FAIL` results. The remaining warning is the 19 known NULL order dates. Product category lookup completeness now passes after the Silver-layer category standardisation; any future lookup gaps will be visible in the scorecard.
 
 ### Example queries used during development
 
@@ -819,16 +825,16 @@ The two malformed values occur on separate product records for order `SO69215`. 
 
 **Handling decision:** The Silver transformation retains these as NULL. No replacement dates are inferred from shipping dates, due dates, or other product records in the same order. The Bronze values remain available for traceability.
 
-### 2. CRM and ERP product-category identifier mismatch
+### 2. Resolved CRM and ERP product-category code mismatch
 
-A mismatch was observed between the product category identifier derived from CRM product data and the ERP category master:
+The source systems use different category identifiers for Pedals:
 
-- CRM product data contains category ID `CO_PE` for Pedals.
-- The ERP category master contains `CO_PD` for Pedals.
+- The original CRM product key yields category ID `CO_PE` in Bronze-derived data.
+- The ERP category master contains `CO_PD`, with category `Components` and subcategory `Pedals`.
 
-The Gold product view uses a `LEFT JOIN` from `silver.crm_prd_info.cat_id` to `silver.erp_px_cat_g1v2.id`. An unmatched category identifier can therefore leave the category, subcategory, and maintenance attributes NULL for the affected product row.
+The Silver product transformation now standardises the CRM-derived `CO_PE` value to `CO_PD` before Gold enrichment. Bronze remains unchanged, preserving the original source value. The mapping was checked against the ERP category master, and all seven affected pedal products now return `Components / Pedals` in the product dimension. The latest Gold validation reports **0 unmatched product category rows**.
 
-**Handling decision:** The mismatch has not been silently corrected. It needs an authoritative source mapping or confirmation before a mapping rule is added.
+**Implementation note:** This is an explicit project-level cross-system mapping based on the ERP reference record and product descriptions. Obtain source-system or business-owner confirmation before treating it as an authoritative production mapping.
 
 ### 3. Gender source precedence
 
@@ -855,7 +861,7 @@ The current implementation is suitable as a learning project and a demonstration
 11. **No dedicated date dimension is implemented.** A `dim_date` could support calendar and fiscal reporting and role-playing order, shipping, and due dates.
 12. **Date validation could be more robust.** The Silver conversion checks for zero and eight-character length, but a safe conversion approach such as `TRY_CONVERT` would better handle invalid calendar dates.
 13. **Sales correction rules need business confirmation.** Treating negative prices with `ABS()` may be wrong if negatives represent returns, refunds, or credit transactions. The derived price is also stored as an integer.
-14. **The automated tests are incomplete.** The committed Gold checks do not yet include every manual validation recorded in this README. The committed Silver date check focuses on the due-date source field and does not provide a complete invalid-date test for all three sales date fields.
+14. **Validation is not yet integrated into an automated test runner.** The Gold validation script consolidates the core dimensional-model and fact-quality checks, but it must still be executed manually in SSMS. The existing Silver date checks do not provide a complete invalid-date test for all three sales date fields.
 15. **No orchestration, monitoring, or load audit framework is implemented.** The process is run manually through SQL scripts and stored procedures. Persistent batch logging, row-count audit, error logging, and automated scheduling are future improvements.
 16. **The repository does not include the source CSV data.** The `datasets/` directory currently contains only a placeholder. A reviewer must obtain the source files separately and configure the paths.
 
@@ -865,18 +871,16 @@ The current implementation is suitable as a learning project and a demonstration
 
 Suggested improvements, prioritised by practical value:
 
-1. Add `.sql` extensions to `tests/quality_checks_silver` and `tests/quality_checks_gold` for clarity and syntax highlighting.
-2. Expand the committed Gold quality-check script to include business-key uniqueness, fact row-count reconciliation, order-product grain, measure calculation, NULL date, and measure-quality checks.
-3. Extend Silver date quality checks to inspect order, shipping, and due dates, and to identify invalid calendar dates safely.
-4. Replace the Bronze procedure's print-only error handling with error propagation and add a transaction or a controlled recovery strategy.
-5. Add a configurable source path strategy instead of hard-coded developer-specific paths.
-6. Add an authoritative resolution for the `CO_PE` versus `CO_PD` category mismatch.
-7. Confirm the CRM-versus-ERP gender precedence rule.
-8. Use persisted dimension tables and stable surrogate-key assignment if source data will be refreshed over time.
-9. Populate `docs/data_catalog.md` with table and column definitions, business descriptions, source mappings, and transformation rules.
-10. Add a date dimension and connect the three fact date columns as role-playing date relationships when reporting requirements are defined.
-11. Connect the Gold views to Power BI and document the semantic model, measures, and report pages.
-12. Add automated execution and validation through a repeatable deployment or orchestration process.
+1. Add a `.sql` extension and a consistent folder location for the existing Silver quality-check script.
+2. Extend Silver date quality checks to inspect order, shipping, and due dates, and to identify invalid calendar dates safely.
+3. Replace the Bronze procedure's print-only error handling with error propagation and add a transaction or a controlled recovery strategy.
+4. Add a configurable source path strategy instead of hard-coded developer-specific paths.
+5. Obtain source-system or business-owner confirmation for the implemented `CO_PE` → `CO_PD` category standardisation before production use, and maintain the mapping as an explicit, governed rule.
+6. Confirm the CRM-versus-ERP gender precedence rule.
+7. Use persisted dimension tables and stable surrogate-key assignment if source data will be refreshed over time.
+8. Add a date dimension and connect the three fact date columns as role-playing date relationships when reporting requirements are defined.
+9. Connect the Gold views to Power BI and document the semantic model, measures, and report pages.
+10. Add automated execution of the validation scripts through CI or a repeatable orchestration process.
 
 ---
 
