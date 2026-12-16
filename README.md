@@ -1,246 +1,272 @@
 # SQL Data Warehouse Project
 
-A hands-on SQL Server data warehouse project that builds a layered analytical data platform using **Bronze, Silver, and Gold** schemas. The project ingests CRM and ERP source data, cleans and standardises it, integrates related entities, and exposes a **Star Schema** through Gold views for analytics and reporting.
+A SQL Server data warehouse built with a **Bronze, Silver, and Gold** architecture. The project loads six CRM and ERP source datasets, applies data cleansing and transformation rules, integrates customer and product information, and exposes an analytics-ready **Star Schema** through three Gold views.
 
-The repository focuses on practical data engineering concepts: bulk ingestion, data quality checks, SQL transformations, relational joins, window functions, dimensional modelling, fact-table grain, surrogate keys, and data lineage.
+The repository demonstrates practical data engineering and analytics engineering concepts, including CSV ingestion, stored procedures, data quality checks, SQL transformations, window functions, data integration, dimensional modelling, fact-table grain, surrogate keys, and data lineage.
 
-> **Project status:** Bronze and Silver ingestion/transformation workflows have been implemented. Gold customer and product dimensions and the sales fact view have been created and validated against the current sample dataset. A small number of source-date anomalies are documented and intentionally remain unresolved. Power BI reporting is a planned next step, not part of the completed SQL implementation.
+> **Project status:** The Bronze and Silver table structures and load procedures are implemented. The Gold customer and product dimensions and sales fact view are implemented. The current sample dataset has passed the documented structural, matching, grain, and sales-calculation checks. Nineteen invalid source order-date values remain represented as `NULL` in Silver and Gold, and a CRM-to-ERP product-category identifier mismatch remains unresolved. Power BI reporting is a future step and is not included in the current implementation.
 
 ---
 
 ## Contents
 
-- [Project objectives](#project-objectives)
+- [Project overview](#project-overview)
 - [Technology stack](#technology-stack)
-- [Architecture overview](#architecture-overview)
+- [Architecture](#architecture)
 - [Data lineage](#data-lineage)
 - [Source systems and tables](#source-systems-and-tables)
 - [Repository structure](#repository-structure)
-- [Database setup and execution](#database-setup-and-execution)
-- [Layer implementation](#layer-implementation)
-- [Gold dimensional model](#gold-dimensional-model)
-- [Data quality and validation](#data-quality-and-validation)
+- [Setup and execution](#setup-and-execution)
+- [Bronze layer](#bronze-layer)
+- [Silver layer](#silver-layer)
+- [Gold layer and Star Schema](#gold-layer-and-star-schema)
+- [Validation results](#validation-results)
 - [Known data quality issues](#known-data-quality-issues)
-- [Design decisions and limitations](#design-decisions-and-limitations)
-- [How to extend the project](#how-to-extend-the-project)
+- [Implementation decisions and limitations](#implementation-decisions-and-limitations)
+- [Recommended next steps](#recommended-next-steps)
 - [Learning outcomes](#learning-outcomes)
 - [Acknowledgements](#acknowledgements)
+- [License and dataset note](#license-and-dataset-note)
 
 ---
 
-## Project objectives
+## Project overview
 
-1. Load source CSV data from CRM and ERP systems into SQL Server.
-2. Preserve the original source records in a Bronze layer.
-3. Clean, standardise, validate, and integrate data in a Silver layer.
-4. Build business-oriented dimensions and a sales fact view in a Gold layer.
-5. Validate record counts, key uniqueness, dimension lookups, fact-table grain, and measure calculations.
-6. Document lineage and design decisions so that another developer can understand and reproduce the workflow.
+### Objectives
+
+1. Load source data from CRM and ERP CSV files into Microsoft SQL Server.
+2. Preserve source-oriented records in the Bronze layer.
+3. Clean, standardise, validate, and transform the data in the Silver layer.
+4. Integrate related CRM and ERP entities using business identifiers.
+5. Create customer and product dimensions and a sales fact view in the Gold layer.
+6. Validate key uniqueness, dimension lookups, row preservation, fact-table grain, date quality, and measure calculations.
+7. Document the architecture, data lineage, transformation rules, validation evidence, and known limitations.
+
+### Current implementation at a glance
+
+| Component | Implementation |
+|---|---|
+| Database | `DataWarehouse` |
+| Schemas | `bronze`, `silver`, `gold` |
+| Source entities | 3 CRM and 3 ERP datasets |
+| Bronze ingestion | `BULK INSERT` through `bronze.load_bronze` |
+| Silver processing | Full-refresh transformations through `silver.load_silver` |
+| Gold objects | 2 dimensions and 1 fact view |
+| Reporting | Power BI planned, not implemented in this repository |
+
+---
 
 ## Technology stack
 
 | Area | Technology |
 |---|---|
-| Database | Microsoft SQL Server |
-| SQL environment | T-SQL |
-| Development tool | SQL Server Management Studio (SSMS) |
-| Ingestion | `BULK INSERT` and stored procedures |
-| Modelling | Dimensional modelling, Star Schema |
+| Database engine | Microsoft SQL Server |
+| Query language | T-SQL |
+| SQL development environment | SQL Server Management Studio (SSMS) |
+| Source ingestion | `BULK INSERT` |
+| Transformation | SQL tables, views, and stored procedures |
+| Modelling | Dimensional modelling and Star Schema |
 | Version control | Git and GitHub |
-| Planned reporting layer | Power BI |
+| Planned analytics/reporting | Power BI |
 
 ---
 
-## Architecture overview
+## Architecture
 
-The warehouse uses a three-layer architecture. Each layer has a distinct responsibility.
+The warehouse separates ingestion, transformation, and analytical presentation into three layers.
 
-| Layer | Schema | Responsibility | Data characteristics |
+| Layer | Schema | Responsibility | Output |
 |---|---|---|---|
-| Bronze | `bronze` | Ingest source files | Source-oriented, minimally transformed |
-| Silver | `silver` | Clean, standardise, validate, and integrate | Consistent types and business keys, quality issues handled explicitly |
-| Gold | `gold` | Present analytics-ready dimensions and facts | Business-oriented Star Schema |
+| Bronze | `bronze` | Load source CSV data with minimal transformation | Six source-aligned tables |
+| Silver | `silver` | Clean, standardise, validate, and enrich source data | Six transformed tables |
+| Gold | `gold` | Integrate data into analytical dimensions and facts | `dim_customers`, `dim_products`, `fact_sales` views |
 
-### High-level architecture
+### End-to-end architecture
 
 ```mermaid
 flowchart TD
     CRM[CRM CSV files]
     ERP[ERP CSV files]
 
-    subgraph B[Bronze layer]
-        B1[bronze.crm_cust_info]
-        B2[bronze.crm_prd_info]
-        B3[bronze.crm_sales_details]
-        B4[bronze.erp_cust_az12]
-        B5[bronze.erp_loc_a101]
-        B6[bronze.erp_px_cat_g1v2]
+    subgraph BRONZE[Bronze layer: source-aligned tables]
+        BC[crm_cust_info]
+        BP[crm_prd_info]
+        BS[crm_sales_details]
+        BE1[erp_cust_az12]
+        BE2[erp_loc_a101]
+        BE3[erp_px_cat_g1v2]
     end
 
-    subgraph S[Silver layer]
-        S1[silver.crm_cust_info]
-        S2[silver.crm_prd_info]
-        S3[silver.crm_sales_details]
-        S4[silver.erp_cust_az12]
-        S5[silver.erp_loc_a101]
-        S6[silver.erp_px_cat_g1v2]
+    subgraph SILVER[Silver layer: cleansed tables]
+        SC[crm_cust_info]
+        SP[crm_prd_info]
+        SS[crm_sales_details]
+        SE1[erp_cust_az12]
+        SE2[erp_loc_a101]
+        SE3[erp_px_cat_g1v2]
     end
 
-    subgraph G[Gold layer]
-        G1[gold.dim_customers]
-        G2[gold.dim_products]
-        G3[gold.fact_sales]
+    subgraph GOLD[Gold layer: analytical views]
+        DC[dim_customers]
+        DP[dim_products]
+        FS[fact_sales]
     end
 
-    CRM --> B1
-    CRM --> B2
-    CRM --> B3
-    ERP --> B4
-    ERP --> B5
-    ERP --> B6
+    CRM --> BC
+    CRM --> BP
+    CRM --> BS
+    ERP --> BE1
+    ERP --> BE2
+    ERP --> BE3
 
-    B1 --> S1
-    B2 --> S2
-    B3 --> S3
-    B4 --> S4
-    B5 --> S5
-    B6 --> S6
+    BC --> SC
+    BP --> SP
+    BS --> SS
+    BE1 --> SE1
+    BE2 --> SE2
+    BE3 --> SE3
 
-    S1 --> G1
-    S4 --> G1
-    S5 --> G1
-    S2 --> G2
-    S6 --> G2
-    S3 --> G3
-    G1 --> G3
-    G2 --> G3
+    SC --> DC
+    SE1 --> DC
+    SE2 --> DC
+    SP --> DP
+    SE3 --> DP
+    SS --> FS
+    DC --> FS
+    DP --> FS
 ```
 
 ### Layer responsibilities
 
-**Bronze** stores the ingested CRM and ERP records. It is the reference point for tracing source values and investigating ingestion or source-data issues.
+**Bronze** is the source landing layer. It provides a place to inspect ingested source values and trace data quality issues back to the original CSV records.
 
-**Silver** applies data-quality and standardisation rules. Examples include trimming text, standardising gender and country values, converting date integers to SQL `DATE`, removing invalid dates from calculations by representing them as `NULL`, deriving product validity periods, and deduplicating CRM customer records.
+**Silver** applies the implemented cleansing and business transformation rules. It standardises identifiers and descriptions, converts date fields, removes duplicate CRM customer records, derives product validity periods, and corrects selected sales and price values.
 
-**Gold** combines the cleansed data into two dimensions and one fact view. The fact view uses dimension surrogate keys so that analytical queries can group sales by customer and product attributes.
+**Gold** combines the cleansed Silver tables into two descriptive dimensions and one sales fact view. The fact view uses the generated dimension keys to connect each sales record to its customer and product.
 
 ---
 
 ## Data lineage
 
-The following table shows how source entities flow through the warehouse.
+### Source-to-Gold lineage
 
-| Source entity | Bronze table | Silver table | Gold destination | Main purpose |
+| Source file | Bronze table | Silver table | Gold destination | Data supplied |
 |---|---|---|---|---|
-| CRM customer information | `bronze.crm_cust_info` | `silver.crm_cust_info` | `gold.dim_customers` | Customer identity and CRM attributes |
-| CRM product information | `bronze.crm_prd_info` | `silver.crm_prd_info` | `gold.dim_products` | Product identity, attributes, and version dates |
-| CRM sales details | `bronze.crm_sales_details` | `silver.crm_sales_details` | `gold.fact_sales` | Sales transactions and measures |
-| ERP customer demographics | `bronze.erp_cust_az12` | `silver.erp_cust_az12` | `gold.dim_customers` | Customer birthdate and ERP gender fallback |
-| ERP customer location | `bronze.erp_loc_a101` | `silver.erp_loc_a101` | `gold.dim_customers` | Customer country |
-| ERP product category master | `bronze.erp_px_cat_g1v2` | `silver.erp_px_cat_g1v2` | `gold.dim_products` | Product category, subcategory, and maintenance attributes |
+| `cust_info.csv` | `bronze.crm_cust_info` | `silver.crm_cust_info` | `gold.dim_customers` | Customer ID, business key, name, marital status, gender, creation date |
+| `prd_info.csv` | `bronze.crm_prd_info` | `silver.crm_prd_info` | `gold.dim_products` | Product ID, product business key, name, category ID, cost, line, validity dates |
+| `sales_details.csv` | `bronze.crm_sales_details` | `silver.crm_sales_details` | `gold.fact_sales` | Order number, customer/product identifiers, dates, sales, quantity, price |
+| `CUST_AZ12.csv` | `bronze.erp_cust_az12` | `silver.erp_cust_az12` | `gold.dim_customers` | Customer identifier, birthdate, gender |
+| `LOC_A101.csv` | `bronze.erp_loc_a101` | `silver.erp_loc_a101` | `gold.dim_customers` | Customer identifier and country |
+| `PX_CAT_G1V2.csv` | `bronze.erp_px_cat_g1v2` | `silver.erp_px_cat_g1v2` | `gold.dim_products` | Category, subcategory, maintenance attribute |
 
 ### Gold view dependencies
 
 ```mermaid
 flowchart LR
-    C[Silver CRM customers] --> DC[gold.dim_customers]
-    E1[Silver ERP customer demographics] --> DC
-    E2[Silver ERP customer location] --> DC
+    CRM_C[Silver CRM customers] --> DIM_C[gold.dim_customers]
+    ERP_C[Silver ERP customer demographics] --> DIM_C
+    ERP_L[Silver ERP customer location] --> DIM_C
 
-    P[Silver CRM products] --> DP[gold.dim_products]
-    E3[Silver ERP product categories] --> DP
+    CRM_P[Silver CRM products] --> DIM_P[gold.dim_products]
+    ERP_P[Silver ERP product categories] --> DIM_P
 
-    SD[Silver CRM sales details] --> F[gold.fact_sales]
-    DC --> F
-    DP --> F
+    CRM_S[Silver CRM sales details] --> FACT[gold.fact_sales]
+    DIM_C --> FACT
+    DIM_P --> FACT
 ```
+
+### Join keys used in Gold
+
+| Gold view | Left/source entity | Joined entity | Join condition |
+|---|---|---|---|
+| `gold.dim_customers` | `silver.crm_cust_info` | `silver.erp_cust_az12` | `cst_key = cid` |
+| `gold.dim_customers` | `silver.crm_cust_info` | `silver.erp_loc_a101` | `cst_key = cid` |
+| `gold.dim_products` | `silver.crm_prd_info` | `silver.erp_px_cat_g1v2` | `cat_id = id` |
+| `gold.fact_sales` | `silver.crm_sales_details` | `gold.dim_products` | `sls_prd_key = product_number` |
+| `gold.fact_sales` | `silver.crm_sales_details` | `gold.dim_customers` | `sls_cust_id = customer_id` |
+
+The Gold joins are `LEFT JOIN`s. This preserves the rows from the primary CRM or sales source if an enrichment record is missing. The current validation found no unmatched fact-to-dimension lookups in the sample dataset.
 
 ---
 
 ## Source systems and tables
 
-The project uses six CSV datasets from two logical source systems.
+The project uses six source CSV files, grouped into two logical systems.
 
-### CRM
+### CRM sources
 
-| Source file | Bronze table | Description |
+| CSV file | Bronze table | Description |
 |---|---|---|
-| `cust_info.csv` | `bronze.crm_cust_info` | Customer master data |
+| `cust_info.csv` | `bronze.crm_cust_info` | Customer master and descriptive attributes |
 | `prd_info.csv` | `bronze.crm_prd_info` | Product master and product-version information |
-| `sales_details.csv` | `bronze.crm_sales_details` | Sales order-line information |
+| `sales_details.csv` | `bronze.crm_sales_details` | Sales order-line records and measures |
 
-### ERP
+### ERP sources
 
-| Source file | Bronze table | Description |
+| CSV file | Bronze table | Description |
 |---|---|---|
-| `CUST_AZ12.csv` | `bronze.erp_cust_az12` | Customer demographic information |
-| `LOC_A101.csv` | `bronze.erp_loc_a101` | Customer location information |
-| `PX_CAT_G1V2.csv` | `bronze.erp_px_cat_g1v2` | Product category information |
+| `CUST_AZ12.csv` | `bronze.erp_cust_az12` | Customer demographics, including birthdate and gender |
+| `LOC_A101.csv` | `bronze.erp_loc_a101` | Customer location and country |
+| `PX_CAT_G1V2.csv` | `bronze.erp_px_cat_g1v2` | Product category reference data |
 
-The CRM and ERP systems use different identifiers and structures. The Silver and Gold layers integrate related records using the corresponding business keys.
+The CRM and ERP sources store related entities using different identifier formats. The Silver transformations standardise the relevant customer identifiers before the Gold joins are performed.
 
 ---
 
 ## Repository structure
 
-The following is the recommended repository layout for the SQL scripts and validation queries. Keep the actual filenames in the repository consistent with the names used in your project.
+This tree reflects the files present in the uploaded repository archive. Placeholder files are shown explicitly so that the documented structure does not imply that missing scripts or datasets are already committed.
 
 ```text
-sql-data-warehouse-project/
+sql-data-warehouse-project-main/
 │
-├── datasets/                         # Source CSV files, if permitted to publish
-│   ├── source_crm/
-│   └── source_erp/
+├── datasets/
+│   └── placeholder                 # Source CSV files are not included
+│
+├── docs/
+│   ├── data_catalog.md             # Currently an empty placeholder
+│   └── placeholder
 │
 ├── scripts/
-│   ├── init_database.sql             # Creates database and schemas
-│   │
 │   ├── bronze/
-│   │   ├── load_bronze.sql           # Bronze tables and load procedure
-│   │   └── inspect_bronze.sql        # Bronze inspection queries
+│   │   ├── ddl_bronze.sql          # Creates the six Bronze tables
+│   │   └── proc_load_bronze.sql    # Creates and executes Bronze load procedure
 │   │
 │   ├── silver/
-│   │   ├── load_silver.sql           # Silver transformations and load procedure
-│   │   ├── silver_crm_cust_info.sql
-│   │   ├── silver_crm_prd_info.sql
-│   │   ├── silver_crm_sales_details.sql
-│   │   ├── silver_erp_cust_az12.sql
-│   │   ├── silver_erp_loc_a101.sql
-│   │   └── silver_erp_px_cat_g1v2.sql
+│   │   ├── ddl_silver.sql          # Creates the six Silver tables
+│   │   └── proc_load_silver.sql    # Creates and executes Silver load procedure
 │   │
-│   └── gold/
-│       └── create_gold_views.sql     # Gold dimensions and fact view
+│   ├── gold/
+│   │   └── ddl_gold.sql            # Creates the three Gold views
+│   │
+│   ├── init_database.sql           # Drops/recreates database and schemas
+│   └── placeholder
 │
 ├── tests/
-│   ├── bronze/
-│   │   └── validate_bronze.sql
-│   ├── silver/
-│   │   ├── quality_checks_crm_prd_info.sql
-│   │   └── quality_checks_crm_sales_details.sql
-│   └── gold/
-│       └── validate_gold.sql
+│   ├── quality_checks_gold        # Gold validation queries (no .sql extension)
+│   ├── quality_checks_silver      # Silver validation queries (no .sql extension)
+│   └── placeholder
 │
-├── docs/                             # Optional architecture and project notes
-│
+├── LICENSE
 └── README.md
 ```
 
-> The tree is a suggested organisation, not a claim that every listed file or folder already exists. Adjust it to match the scripts committed to the repository.
+**Repository observations:** The `datasets/` directory does not currently contain the six CSV files. The `docs/data_catalog.md` file is present but empty in the supplied archive. The two quality-check files are present without `.sql` extensions. The README describes the scripts that exist in the archive and does not assume that separate inspection or per-table transformation scripts are committed.
 
 ---
 
-## Database setup and execution
+## Setup and execution
 
 ### Prerequisites
 
-- A running Microsoft SQL Server instance.
-- SQL Server Management Studio (SSMS), or another SQL client that supports T-SQL.
+- Microsoft SQL Server instance with permission to create databases, schemas, tables, and stored procedures.
+- SQL Server Management Studio (SSMS), or another client capable of executing T-SQL and recognising `GO` batch separators.
 - The six source CSV files.
-- A Windows folder location accessible to the SQL Server Database Engine service account for `BULK INSERT`.
+- Read access for the SQL Server Database Engine service account to the CSV file paths used by `BULK INSERT`.
 
-### 1. Configure the source file paths
+### 1. Prepare the source CSV files
 
-The Bronze loading procedure uses file paths on the machine hosting the SQL Server service. The paths used during development were:
+The current `scripts/bronze/proc_load_bronze.sql` contains these hard-coded paths:
 
 ```text
 D:\sql\01_datasets\source_crm\cust_info.csv
@@ -251,177 +277,279 @@ D:\sql\01_datasets\source_erp\cust_az12.csv
 D:\sql\01_datasets\source_erp\px_cat_g1v2.csv
 ```
 
-Update the paths in `load_bronze.sql` to match your environment. The SQL Server Database Engine service account must have read access to the files. Access from SSMS under your Windows login does not automatically mean the SQL Server service can read the same path.
+Either place the CSV files at those locations or edit the six `FROM` paths in `proc_load_bronze.sql` to match the machine running the SQL Server Database Engine.
+
+> **Important:** `BULK INSERT` file access is performed by the SQL Server service, not by the SSMS application. A file being visible to the Windows account running SSMS does not guarantee that the SQL Server service account can read it. Grant the service account the required filesystem permissions.
+
+The comment at the top of the current Bronze procedure still refers to an older `C:\sql\dwh_project\01_datasets\` path. The executable `BULK INSERT` statements use the `D:\sql\01_datasets\...` paths shown above. The code paths, not the stale comment, determine where SQL Server looks for the files.
 
 ### 2. Initialise the database
 
 Run:
 
-```sql
--- scripts/init_database.sql
-USE master;
-GO
-
-CREATE DATABASE DataWarehouse;
-GO
-
-USE DataWarehouse;
-GO
-
-CREATE SCHEMA bronze;
-GO
-CREATE SCHEMA silver;
-GO
-CREATE SCHEMA gold;
-GO
+```text
+scripts/init_database.sql
 ```
 
-**Important:** The development version of the initialisation script may contain logic that drops and recreates `DataWarehouse`. That is destructive and deletes the existing database and its data. Do not rerun a drop/recreate script merely to restart the project. For an existing database, verify the database and schemas first.
+This script:
 
-### 3. Load the Bronze layer
+1. switches to `master`;
+2. checks whether `DataWarehouse` exists;
+3. sets an existing database to `SINGLE_USER` with immediate rollback and drops it;
+4. creates `DataWarehouse` again;
+5. creates the `bronze`, `silver`, and `gold` schemas.
 
-Run the Bronze table definitions and stored procedure script, then execute:
+> [!CAUTION]
+> **This is destructive.** Running `init_database.sql` when `DataWarehouse` already exists permanently removes that database and its data. Use it only when intentionally creating or rebuilding the development database. Do not rerun it just to resume work on an existing warehouse.
 
-```sql
-USE DataWarehouse;
-GO
+### 3. Create the Bronze tables
 
-EXEC bronze.load_bronze;
-GO
+Set the active database to `DataWarehouse` in SSMS, then run:
+
+```text
+scripts/bronze/ddl_bronze.sql
 ```
 
-The procedure truncates and reloads the Bronze tables from the configured CSV files. Re-running it replaces the current Bronze contents with the contents of those files.
+The script drops and recreates the six Bronze tables if they already exist. Run it before loading data, and do not rerun it after loading unless you intend to recreate those tables.
 
-### 4. Load the Silver layer
+### 4. Create and execute the Bronze load procedure
 
-After Bronze ingestion succeeds, run the Silver table definitions and transformation procedure script, then execute:
+With `DataWarehouse` as the active database, run:
 
-```sql
-USE DataWarehouse;
-GO
-
-EXEC silver.load_silver;
-GO
+```text
+scripts/bronze/proc_load_bronze.sql
 ```
 
-### 5. Create the Gold views
+The script creates or alters `bronze.load_bronze`, then contains an `EXEC bronze.load_bronze;` statement. Therefore, running the script also executes the load. The procedure truncates and reloads the six Bronze tables from the configured CSV paths, prints per-table and batch durations, then the script runs row-count and sample-data queries.
 
-Run the Gold DDL script after Bronze and Silver have been created and loaded. The views depend on the Silver tables and are created in this order:
+The load uses `FIRSTROW = 2`, `FIELDTERMINATOR = ','`, and `TABLOCK`. The source files are expected to have a header row and a compatible comma-delimited layout.
+
+### 5. Create the Silver tables
+
+With `DataWarehouse` active, run:
+
+```text
+scripts/silver/ddl_silver.sql
+```
+
+This script drops and recreates the six Silver tables. It must be run before the Silver load procedure. Re-running it removes the existing Silver table data.
+
+### 6. Create and execute the Silver load procedure
+
+Run:
+
+```text
+scripts/silver/proc_load_silver.sql
+```
+
+This script explicitly switches to `DataWarehouse`, creates or alters `silver.load_silver`, executes it, and then runs post-load row-count reconciliation and sample-data queries.
+
+The procedure truncates and fully reloads each Silver table. It prints progress and duration details. It catches errors, prints diagnostic information, and rethrows the error with `THROW`. The procedure does not currently wrap all six table refreshes in one transaction.
+
+### 7. Create the Gold views
+
+Ensure `DataWarehouse` is the active database, then run:
+
+```text
+scripts/gold/ddl_gold.sql
+```
+
+The script creates or recreates:
 
 1. `gold.dim_customers`
 2. `gold.dim_products`
 3. `gold.fact_sales`
 
-### 6. Run validation queries
+The Gold script does not include its own `USE DataWarehouse` statement. Confirm the database context before executing it.
 
-Run the checks in the `tests` directory after each layer load and after creating the Gold views. The validation results documented below reflect the current sample dataset and the queries executed during development.
+### 8. Run the committed quality-check scripts
 
-> `GO` is a batch separator recognised by SSMS and SQLCMD tools. It is not a T-SQL statement and may need special handling in clients that do not recognise it.
+After the relevant layer is loaded and the Gold views are created, execute:
+
+```text
+tests/quality_checks_silver
+tests/quality_checks_gold
+```
+
+Both files contain T-SQL but currently have no `.sql` extension. They should be opened and executed in a query window connected to `DataWarehouse`.
+
+The Silver checks cover selected key, whitespace, standardisation, cost, product-date, sales, birthdate, country, and category checks. The Gold checks cover uniqueness of generated dimension keys and fact-to-dimension connectivity.
+
+> The committed test files do not yet contain every validation performed during development. Additional Gold checks described in [Validation results](#validation-results), including business-key uniqueness, row-count reconciliation, fact grain, and sales calculations, were run separately during the project.
+
+### Execution order summary
+
+```mermaid
+flowchart TD
+    A[Prepare source CSV files and paths] --> B[init_database.sql]
+    B --> C[bronze/ddl_bronze.sql]
+    C --> D[bronze/proc_load_bronze.sql]
+    D --> E[silver/ddl_silver.sql]
+    E --> F[silver/proc_load_silver.sql]
+    F --> G[gold/ddl_gold.sql]
+    G --> H[Run Silver and Gold quality checks]
+```
+
+`GO` is a batch separator understood by SSMS and SQLCMD. It is not a T-SQL statement. If another SQL client is used, confirm that it supports `GO` or split batches appropriately.
 
 ---
-
-## Layer implementation
 
 ## Bronze layer
 
-**Purpose:** Load source data into SQL Server tables while retaining the source structure and values for traceability.
+**Purpose:** Load the original CRM and ERP datasets into SQL Server tables with minimal transformation.
 
-### Implementation
+### Tables created
 
-- Created six Bronze tables, three for CRM and three for ERP.
-- Used `BULK INSERT` to load CSV files.
-- Encapsulated the load process in `bronze.load_bronze`.
-- The procedure truncates the target tables before reloading them.
-- Added progress output and used sample queries and row-count checks to inspect the loaded tables.
+| Bronze table | Main source attributes |
+|---|---|
+| `bronze.crm_cust_info` | Customer ID, key, names, marital status, gender, creation date |
+| `bronze.crm_prd_info` | Product ID, product key, product name, cost, product line, start/end dates |
+| `bronze.crm_sales_details` | Order number, product key, customer ID, integer dates, sales, quantity, price |
+| `bronze.erp_cust_az12` | ERP customer ID, birthdate, gender |
+| `bronze.erp_loc_a101` | ERP customer ID, country |
+| `bronze.erp_px_cat_g1v2` | Category ID, category, subcategory, maintenance |
 
-### Key engineering considerations
+### Ingestion implementation
 
-- File paths must be valid from the SQL Server Database Engine's point of view.
-- CSV delimiters, quoting, text qualifiers, headers, and encoding must match the actual files and `BULK INSERT` options.
-- A failed load should be surfaced clearly. Production ingestion should use robust error propagation, transaction strategy, and load logging rather than relying only on printed messages.
-- A truncate-and-reload process is simple for a learning project, but it is not a substitute for incremental or recoverable ingestion in a production platform.
+- `scripts/bronze/ddl_bronze.sql` defines the six Bronze tables.
+- `scripts/bronze/proc_load_bronze.sql` defines `bronze.load_bronze`.
+- Each table is truncated before its CSV is loaded.
+- `BULK INSERT` skips the first row and uses a comma field terminator.
+- Progress and duration are printed for each table and the overall batch.
+- The script runs the procedure and then displays row counts and sample records.
 
-## Silver layer
+### Operational considerations
 
-**Purpose:** Convert raw source data into consistent, quality-checked, analysis-ready entities.
-
-### CRM customer: `silver.crm_cust_info`
-
-Transformations include:
-
-- Trimming customer first and last names.
-- Standardising marital-status and gender codes.
-- Filtering records with NULL customer IDs.
-- Removing duplicate customer IDs using `ROW_NUMBER()` partitioned by `cst_id` and ordered by `cst_create_date` descending, retaining the latest selected record.
-
-Concepts used: `TRIM`, `CASE`, `ROW_NUMBER`, `PARTITION BY`, and `ORDER BY` within a window function.
-
-### CRM product: `silver.crm_prd_info`
-
-Transformations include:
-
-- Deriving the category identifier from `prd_key` and standardising its separator.
-- Deriving the product business key from `prd_key`.
-- Replacing NULL product costs with zero as implemented in the transformation.
-- Mapping product-line codes to readable descriptions.
-- Converting product start dates to SQL `DATE` values.
-- Using `LEAD()` over each product business key to derive the previous version's end date as one day before the next version starts.
-
-Concepts used: `SUBSTRING`, `REPLACE`, `ISNULL`, `CASE`, `LEAD`, and window partitioning.
-
-Product business keys can repeat across historical versions. The product version identifier and the product business key therefore serve different purposes.
-
-### CRM sales: `silver.crm_sales_details`
-
-Transformations include:
-
-- Converting integer date fields to SQL `DATE` values.
-- Invalid or zero date values are represented as NULL rather than being treated as valid dates.
-- Applying the project rule `sales = quantity * price` when correcting inconsistent sales values.
-- Applying the implemented price correction logic for NULL or non-positive prices, using sales and quantity where possible.
-
-Concepts used: `CASE`, date conversion, `ABS`, and `NULLIF` to avoid division by zero.
-
-**Business-rule caveat:** The use of `ABS(price)` assumes a negative price is a sign error. In a real business dataset, negative values can represent returns, credits, or adjustments. That assumption must be confirmed against source-system and business rules before reusing the logic elsewhere.
-
-### ERP customer demographics: `silver.erp_cust_az12`
-
-Transformations include:
-
-- Removing the `NAS` prefix from the customer identifier where present.
-- Setting future birthdates to NULL.
-- Standardising gender values such as `F`/`FEMALE` and `M`/`MALE` into readable values.
-- Retaining unknown values as `n/a` where the transformation uses that convention.
-
-### ERP customer location: `silver.erp_loc_a101`
-
-Transformations include:
-
-- Removing hyphens from the customer identifier.
-- Standardising country codes, including `DE` to `Germany` and `US`/`USA` to `United States`.
-- Converting NULL or blank country values to `n/a`.
-- Trimming remaining country text.
-
-### ERP product categories: `silver.erp_px_cat_g1v2`
-
-The category master is copied into Silver with no major transformation applied in the current implementation. It is used to enrich product records with category, subcategory, and maintenance attributes.
+- The procedure is a full refresh, not an incremental load.
+- The procedure does not currently use one transaction across all six table loads. A failure partway through can leave a partially refreshed Bronze layer.
+- Its `CATCH` block prints error details but does not execute `THROW`. A calling process may therefore not receive the failure in the same way it would from the Silver procedure. Inspect the load output and row counts after execution.
+- The procedure uses hard-coded local file paths. These must be configured for the SQL Server host and service account.
+- The `FIELDTERMINATOR = ','` configuration assumes the source CSV layout is compatible with the load options. More complex CSV quoting or embedded delimiters may require a CSV-aware import configuration.
 
 ---
 
-## Gold dimensional model
+## Silver layer
 
-The Gold layer exposes three views:
+**Purpose:** Clean, standardise, and transform Bronze data into consistent entities suitable for integration and analytics.
+
+The six Silver tables are created in `scripts/silver/ddl_silver.sql`. The `silver.load_silver` procedure in `scripts/silver/proc_load_silver.sql` truncates and reloads all six tables.
+
+Each Silver table also has a `dwh_create_date DATETIME2 DEFAULT GETDATE()` column. The load procedure does not supply this column in its `INSERT` statements, so SQL Server populates the default timestamp when each row is inserted. This is a basic warehouse-load timestamp, not a full batch audit or lineage framework.
+
+### 1. CRM customers: `silver.crm_cust_info`
+
+Source: `bronze.crm_cust_info`
+
+Transformations:
+
+- Excludes records where `cst_id` is NULL.
+- Removes leading and trailing spaces from first and last names using `TRIM`.
+- Standardises marital status: `S` becomes `Single`, `M` becomes `Married`, and other values become `n/a`.
+- Standardises gender: `F` becomes `Female`, `M` becomes `Male`, and other values become `n/a`.
+- Uses `ROW_NUMBER()` partitioned by `cst_id`, ordered by `cst_create_date DESC`, and keeps `flag_last = 1` to select the most recent record per customer ID.
+
+Concepts demonstrated: `TRIM`, `UPPER`, `CASE`, `ROW_NUMBER()`, `PARTITION BY`, and deduplication.
+
+**Limitation:** If two records for the same customer share the same `cst_create_date`, the ordering does not include a further tie-breaker. The selected row may not be deterministic in that situation.
+
+### 2. CRM products: `silver.crm_prd_info`
+
+Source: `bronze.crm_prd_info`
+
+Transformations:
+
+- Derives `cat_id` from the first five characters of `prd_key`, replacing `-` with `_`.
+- Derives the product business key from `prd_key`, starting at character 7.
+- Replaces NULL `prd_cost` values with `0` using `ISNULL`.
+- Maps product-line codes: `M` to `Mountain`, `R` to `Road`, `S` to `Other Sales`, `T` to `Touring`, and other values to `n/a`.
+- Casts product start dates to `DATE`.
+- Uses `LEAD(prd_start_dt)` partitioned by the original `prd_key` and ordered by start date. The end date for a version is calculated as one day before the next version's start date.
+- The final version for a product key has a NULL `prd_end_dt`.
+
+Concepts demonstrated: `SUBSTRING`, `REPLACE`, `LEN`, `ISNULL`, `CASE`, `LEAD()`, and effective-dated product versions.
+
+A product business key can appear in multiple historical versions. `prd_id` identifies a product record/version, while `prd_key` identifies the product business entity.
+
+**Limitation:** The window ordering uses the product start date without an additional tie-breaker. Duplicate start dates for a product business key would need investigation to guarantee deterministic version boundaries.
+
+### 3. CRM sales: `silver.crm_sales_details`
+
+Source: `bronze.crm_sales_details`
+
+Transformations:
+
+- Converts integer order, shipping, and due dates to SQL `DATE` values.
+- Converts a date value of `0` or a value whose length is not eight characters to NULL.
+- Recalculates `sls_sales` when it is NULL, non-positive, or differs from `sls_quantity * ABS(sls_price)`.
+- Recalculates `sls_price` when it is NULL or non-positive, using `sls_sales / NULLIF(sls_quantity, 0)`.
+- Retains `sls_quantity` from Bronze.
+
+Implemented business rule:
+
+```text
+sales = quantity * price
+```
+
+Concepts demonstrated: `CASE`, date conversion, `ABS()`, and `NULLIF()` to avoid division by zero.
+
+**Business-rule caveats:**
+
+- `ABS(sls_price)` assumes a negative price is an invalid sign and should be treated as a positive price. In a real sales system, negative values can represent returns, credits, or adjustments. Confirm the intended meaning before reusing this rule.
+- The sales and price correction expressions both read the original Bronze values. If multiple source fields are invalid at the same time, the result should be reviewed rather than assuming one corrected expression feeds the other.
+- The Silver sales and price columns are defined as `INT`. Division used to derive price can therefore produce integer arithmetic and may truncate fractional values.
+- The date conversion checks for zero and string length, then casts the string to `DATE`. It does not explicitly use `TRY_CONVERT` to safely handle every possible invalid eight-character calendar date.
+
+### 4. ERP customer demographics: `silver.erp_cust_az12`
+
+Source: `bronze.erp_cust_az12`
+
+Transformations:
+
+- Removes the `NAS` prefix from `cid` where present.
+- Replaces future birthdates with NULL.
+- Standardises `F`/`FEMALE` to `Female` and `M`/`MALE` to `Male`.
+- Maps remaining gender values to `n/a`.
+
+Concepts demonstrated: `LIKE`, `SUBSTRING`, `LEN`, `GETDATE()`, `TRIM`, `UPPER`, and `CASE`.
+
+### 5. ERP customer location: `silver.erp_loc_a101`
+
+Source: `bronze.erp_loc_a101`
+
+Transformations:
+
+- Removes hyphens from `cid` using `REPLACE`.
+- Maps `DE` to `Germany`.
+- Maps `US` and `USA` to `United States`.
+- Maps NULL or blank country values to `n/a`.
+- Trims remaining country text.
+
+### 6. ERP product categories: `silver.erp_px_cat_g1v2`
+
+Source: `bronze.erp_px_cat_g1v2`
+
+The current procedure copies `id`, `cat`, `subcat`, and `maintenance` directly from Bronze into Silver without additional transformation.
+
+This reference table enriches product records in `gold.dim_products`.
+
+---
+
+## Gold layer and Star Schema
+
+The Gold implementation in `scripts/gold/ddl_gold.sql` creates three **views**, not physical dimension or fact tables:
 
 - `gold.dim_customers`
 - `gold.dim_products`
 - `gold.fact_sales`
 
-### Star Schema diagram
+The views read from Silver and are evaluated when queried.
+
+### Star Schema
 
 ```mermaid
 erDiagram
-    DIM_CUSTOMERS ||--o{ FACT_SALES : "customer_key"
-    DIM_PRODUCTS  ||--o{ FACT_SALES : "product_key"
+    DIM_CUSTOMERS ||--o{ FACT_SALES : customer_key
+    DIM_PRODUCTS  ||--o{ FACT_SALES : product_key
 
     DIM_CUSTOMERS {
         bigint customer_key PK
@@ -438,14 +566,14 @@ erDiagram
 
     DIM_PRODUCTS {
         bigint product_key PK
-        string product_id
+        int product_id
         string product_number
         string product_name
         string category_id
         string category
         string subcategory
         string maintenance
-        decimal cost
+        int cost
         string product_line
         date start_date
     }
@@ -457,106 +585,112 @@ erDiagram
         date order_date
         date shipping_date
         date due_date
-        decimal sales_amount
+        int sales_amount
         int quantity
-        decimal price
+        int price
     }
 ```
 
-The diagram represents the intended logical relationships. The actual SQL view output types depend on the source column definitions and SQL Server's type inference.
+The diagram represents the logical model and key relationships. Because these are views, the current DDL does not create physical foreign-key constraints. `customer_key` and `product_key` are calculated in the dimension views and referenced by the fact view.
 
-### `gold.dim_customers`
+### 1. Customer dimension: `gold.dim_customers`
 
-**Purpose:** Provide one analytical customer record enriched with CRM and ERP attributes.
+Sources:
 
-| Gold column | Source or derivation |
-|---|---|
-| `customer_key` | `ROW_NUMBER()` ordered by CRM `cst_id`, used as a surrogate key |
-| `customer_id` | CRM `cst_id` |
-| `customer_number` | CRM `cst_key` |
-| `first_name`, `last_name` | CRM customer attributes |
-| `country` | ERP location `cntry` |
-| `marital_status` | CRM marital status |
-| `gender` | CRM gender is preferred; ERP gender is used as fallback when CRM is `n/a` |
-| `birthdate` | ERP customer birthdate |
-| `create_date` | CRM customer creation date |
+- `silver.crm_cust_info` as the primary customer entity.
+- `silver.erp_cust_az12` for birthdate and fallback gender.
+- `silver.erp_loc_a101` for country.
 
-**Join logic:** CRM customer is the anchor. ERP demographics and location are left-joined using the corresponding customer business key. This preserves CRM customers even when an ERP attribute is unavailable.
+Key logic:
 
-### `gold.dim_products`
+- Generates `customer_key` using `ROW_NUMBER() OVER (ORDER BY cst_id)`.
+- Exposes `cst_id` as `customer_id` and `cst_key` as `customer_number`.
+- Uses CRM gender as the primary source. When CRM gender is `n/a` or does not satisfy the `!= 'n/a'` condition, the view uses ERP gender through `COALESCE(ca.gen, 'n/a')`.
+- Uses `LEFT JOIN`s so CRM customer rows remain present when ERP attributes are unavailable.
 
-**Purpose:** Provide one current product record enriched with ERP category attributes.
+Output attributes include customer key, customer ID, customer number, first name, last name, country, marital status, gender, birthdate, and creation date.
 
-| Gold column | Source or derivation |
-|---|---|
-| `product_key` | `ROW_NUMBER()` ordered by product start date and product business key, used as a surrogate key |
-| `product_id` | CRM product version ID (`prd_id`) |
-| `product_number` | CRM product business key (`prd_key`) |
-| `product_name` | CRM product name |
-| `category_id` | CRM product category ID |
-| `category`, `subcategory`, `maintenance` | ERP product category master |
-| `cost`, `product_line`, `start_date` | CRM product attributes |
+**Source-precedence decision:** CRM gender takes priority over ERP gender. This is the rule implemented in the current SQL. It is a project-level decision and should be confirmed with a business or data owner before production use.
 
-**Join and filter logic:** CRM products are left-joined to the ERP category master using `cat_id = id`. The condition `prd_end_dt IS NULL` keeps the current/open-ended product version and excludes historical versions from this dimension view.
+### 2. Product dimension: `gold.dim_products`
 
-### `gold.fact_sales`
+Sources:
 
-**Purpose:** Provide the measurable sales events and their links to customer and product dimensions.
+- `silver.crm_prd_info` for product identity, name, cost, line, and start date.
+- `silver.erp_px_cat_g1v2` for category, subcategory, and maintenance attributes.
 
-| Gold column | Source or derivation |
-|---|---|
-| `order_number` | CRM sales order number |
-| `product_key` | Looked up from `gold.dim_products` using sales product business key |
-| `customer_key` | Looked up from `gold.dim_customers` using sales customer ID |
-| `order_date` | Sales order date |
-| `shipping_date` | Sales shipping date |
-| `due_date` | Sales due date |
-| `sales_amount` | Sales amount |
-| `quantity` | Sales quantity |
-| `price` | Sales price |
+Key logic:
 
-**Join logic:** The Silver sales table is the anchor. It is left-joined to both Gold dimensions, preserving fact records even if a dimension lookup is unavailable. Current validation found no unmatched customer or product records.
+- Generates `product_key` using `ROW_NUMBER() OVER (ORDER BY prd_start_dt, prd_key)`.
+- Exposes `prd_id` as `product_id` and `prd_key` as `product_number`.
+- Joins the ERP category master using `cat_id = id`.
+- Filters to rows where `prd_end_dt IS NULL`, retaining the current/open-ended product version and excluding historical versions from this dimension view.
 
-### Fact table grain
+### 3. Sales fact: `gold.fact_sales`
 
-The validated grain for the current dataset is:
+Sources:
 
-> **One row represents one product sales line within an order.**
+- `silver.crm_sales_details` as the sales record source.
+- `gold.dim_products` to retrieve `product_key`.
+- `gold.dim_customers` to retrieve `customer_key`.
 
-The current dataset has 60,398 fact rows and 27,659 distinct order numbers. The `(order_number, product_key)` combination returned no duplicates in the validation query, supporting the proposed grain for this dataset.
+Join logic:
 
-`order_number` is retained in the fact table as a **degenerate dimension**: an operational identifier useful for filtering and drilling into orders, without requiring a separate order dimension in the current design.
+- `sls_prd_key = product_number`
+- `sls_cust_id = customer_id`
 
-### Measures
+The fact view exposes:
 
-- `sales_amount`: additive sales measure for summing sales across products, customers, and time, subject to the business definition of sales.
-- `quantity`: additive unit measure.
-- `price`: unit price. It is generally not meaningful to sum prices across fact rows; use an appropriate average or weighted calculation for reporting.
+| Column | Meaning | Role |
+|---|---|---|
+| `order_number` | Sales order identifier | Degenerate dimension / transaction identifier |
+| `product_key` | Product dimension surrogate key | Dimension reference |
+| `customer_key` | Customer dimension surrogate key | Dimension reference |
+| `order_date` | Order date | Date attribute |
+| `shipping_date` | Shipping date | Date attribute |
+| `due_date` | Due date | Date attribute |
+| `sales_amount` | Sales amount | Measure |
+| `quantity` | Quantity sold | Measure |
+| `price` | Unit price | Measure / numeric attribute |
+
+### Fact-table grain
+
+The working grain is **one product sales record within an order**. The current sample data was checked for duplicate `(order_number, product_key)` combinations, and no duplicate combinations were returned. An order can therefore appear on multiple fact rows when it contains multiple products.
+
+This is a finding about the current dataset, not a universal guarantee for future source loads. Re-run the grain check after new data is loaded.
+
+### Measures and aggregation
+
+- `sales_amount` is the sales value used for revenue-style aggregation, subject to the source system's business definition.
+- `quantity` represents units and is additive across the validated grain.
+- `price` is a per-unit value. Summing unit prices across fact rows is generally not a meaningful business measure; use an appropriate average or weighted calculation for reporting.
+
+No currency is specified in this README because the source data's currency definition has not been confirmed in the repository.
 
 ---
 
-## Data quality and validation
+## Validation results
 
-Validation was performed at Bronze, Silver, and Gold stages. The results below are the outputs observed on the current development dataset, not guarantees about future loads.
+The following results were observed while validating the current development dataset. They are snapshot results, not guarantees for subsequent source loads.
 
-### Gold structural and referential checks
+### Gold model and fact validation
 
-| Check | Observed result | Interpretation |
+| Validation | Observed result | Interpretation |
 |---|---:|---|
-| Duplicate `customer_id` in `gold.dim_customers` | 0 duplicate groups | Customer business identifier is unique in the current dimension output |
-| Duplicate `product_number` in `gold.dim_products` | 0 duplicate groups | Current product business identifier is unique in the current dimension output |
-| Sales records without a product match | 0 | All current sales product keys matched |
-| Sales records without a customer match | 0 | All current sales customer IDs matched |
-| Silver sales records | 60,398 | Source count for reconciliation |
+| Duplicate `customer_id` groups in `gold.dim_customers` | 0 | Customer business identifier unique in current output |
+| Duplicate `product_number` groups in `gold.dim_products` | 0 | Current product business identifier unique |
+| Sales rows without a product match | 0 | Every current sales product identifier matched |
+| Sales rows without a customer match | 0 | Every current sales customer identifier matched |
+| Silver sales records | 60,398 | Source fact row count |
 | Gold fact records | 60,398 | Same row count as Silver sales |
-| Duplicate `(order_number, product_key)` combinations | 0 duplicate groups | Supports the current fact grain |
-| Sales calculation mismatches | 0 | `sales_amount = quantity * price` for all checked rows |
+| Duplicate `(order_number, product_key)` groups | 0 | Supports the observed fact grain |
+| Sales calculation mismatches | 0 | Every checked row satisfies `sales_amount = quantity * price` |
 
-### Gold fact table profile
+### Gold fact profile
 
 | Metric | Observed value |
 |---|---:|
-| Total fact records | 60,398 |
+| Total fact rows | 60,398 |
 | Distinct orders | 27,659 |
 | Distinct customers referenced | 18,484 |
 | Distinct products referenced | 130 |
@@ -569,11 +703,20 @@ Validation was performed at Bronze, Silver, and Gold stages. The results below a
 | NULL or non-positive prices | 0 |
 | NULL or non-positive sales amounts | 0 |
 
-The sales amount is shown in the source dataset's currency context. A currency symbol is not assigned because a confirmed currency definition has not been documented in the project.
+The sales total is shown as a numeric amount only. No currency label is assigned because the data currency is not documented in the repository.
 
-### Example Gold validation SQL
+### Important distinction: committed tests vs. development checks
 
-**Check dimension business-key uniqueness**
+The repository currently contains two committed quality-check scripts:
+
+- `tests/quality_checks_silver`
+- `tests/quality_checks_gold`
+
+The Gold file checks uniqueness of `customer_key` and `product_key`, then checks for fact records without corresponding dimension records. During development, additional queries were also run manually to validate business-key uniqueness, row-count reconciliation, fact grain, sales calculations, and fact profile metrics. Those manual checks are documented in this README but are not all included in the committed Gold test file yet.
+
+### Example queries used during development
+
+**Business-key uniqueness in dimensions**
 
 ```sql
 SELECT customer_id, COUNT(*) AS occurrence_count
@@ -587,17 +730,21 @@ GROUP BY product_number
 HAVING COUNT(*) > 1;
 ```
 
-**Check unmatched dimension lookups**
+**Unmatched sales-to-dimension lookups**
 
 ```sql
-SELECT sd.sls_prd_key, COUNT_BIG(*) AS unmatched_sales_records
+SELECT
+    sd.sls_prd_key,
+    COUNT_BIG(*) AS unmatched_sales_records
 FROM silver.crm_sales_details AS sd
 LEFT JOIN gold.dim_products AS pr
     ON sd.sls_prd_key = pr.product_number
 WHERE pr.product_key IS NULL
 GROUP BY sd.sls_prd_key;
 
-SELECT sd.sls_cust_id, COUNT_BIG(*) AS unmatched_sales_records
+SELECT
+    sd.sls_cust_id,
+    COUNT_BIG(*) AS unmatched_sales_records
 FROM silver.crm_sales_details AS sd
 LEFT JOIN gold.dim_customers AS cu
     ON sd.sls_cust_id = cu.customer_id
@@ -605,7 +752,7 @@ WHERE cu.customer_key IS NULL
 GROUP BY sd.sls_cust_id;
 ```
 
-**Check fact row preservation**
+**Silver-to-Gold fact row-count reconciliation**
 
 ```sql
 SELECT
@@ -613,7 +760,7 @@ SELECT
     (SELECT COUNT_BIG(*) FROM gold.fact_sales) AS gold_fact_count;
 ```
 
-**Check fact grain and sales calculation**
+**Fact grain check**
 
 ```sql
 SELECT
@@ -623,13 +770,33 @@ SELECT
 FROM gold.fact_sales
 GROUP BY order_number, product_key
 HAVING COUNT(*) > 1;
+```
 
+**Sales calculation check**
+
+```sql
 SELECT
     COUNT(*) AS total_records,
-    SUM(CASE
+    SUM(
+        CASE
             WHEN sales_amount <> quantity * price THEN 1
             ELSE 0
-        END) AS calculation_mismatches
+        END
+    ) AS calculation_mismatches
+FROM gold.fact_sales;
+```
+
+**Date and measure quality check**
+
+```sql
+SELECT
+    COUNT(*) AS total_records,
+    SUM(CASE WHEN order_date IS NULL THEN 1 ELSE 0 END) AS null_order_dates,
+    SUM(CASE WHEN shipping_date IS NULL THEN 1 ELSE 0 END) AS null_shipping_dates,
+    SUM(CASE WHEN due_date IS NULL THEN 1 ELSE 0 END) AS null_due_dates,
+    SUM(CASE WHEN quantity IS NULL OR quantity <= 0 THEN 1 ELSE 0 END) AS invalid_quantities,
+    SUM(CASE WHEN price IS NULL OR price <= 0 THEN 1 ELSE 0 END) AS invalid_prices,
+    SUM(CASE WHEN sales_amount IS NULL OR sales_amount <= 0 THEN 1 ELSE 0 END) AS invalid_sales_amounts
 FROM gold.fact_sales;
 ```
 
@@ -637,94 +804,112 @@ FROM gold.fact_sales;
 
 ## Known data quality issues
 
-### 1. Nineteen missing or invalid order dates
+### 1. Nineteen invalid source order dates
 
-The Gold fact validation found 19 NULL `order_date` values. These were traced back to the Bronze source data.
+The current Gold fact validation identified 19 NULL `order_date` values. These values were traced back to `bronze.crm_sales_details`.
 
-| Source anomaly | Bronze value | Number of records | Silver result |
+| Source anomaly | Bronze `sls_order_dt` | Record count | Silver result |
 |---|---:|---:|---|
-| Zero placeholder | `0` | 17 | NULL date |
-| Malformed integer date | `5489` | 1 | NULL date |
-| Malformed integer date | `32154` | 1 | NULL date |
-| **Total** | | **19** | **19 NULL dates** |
+| Zero placeholder | `0` | 17 | NULL |
+| Malformed short integer | `5489` | 1 | NULL |
+| Malformed short integer | `32154` | 1 | NULL |
+| **Total** | | **19** | **19 NULL order dates** |
 
-The two malformed values, `5489` and `32154`, occur on separate product lines for order `SO69215`. Other lines for that order contain `20131026`, but this does not prove that the malformed values should be replaced with that date.
+The two malformed values occur on separate product records for order `SO69215`. Other product records for the same order contain `20131026`, but that does not prove the malformed values should be replaced with that date.
 
-**Decision:** The records remain NULL. No dates are inferred from shipping dates, due dates, or other lines in the same order. The original Bronze values are retained for traceability.
+**Handling decision:** The Silver transformation retains these as NULL. No replacement dates are inferred from shipping dates, due dates, or other product records in the same order. The Bronze values remain available for traceability.
 
-### 2. Product category identifier mismatch
+### 2. CRM and ERP product-category identifier mismatch
 
-A mismatch was observed between CRM product category IDs and the ERP category master:
+A mismatch was observed between the product category identifier derived from CRM product data and the ERP category master:
 
-- CRM product data contains `CO_PE` for a category described as Pedals.
+- CRM product data contains category ID `CO_PE` for Pedals.
 - The ERP category master contains `CO_PD` for Pedals.
 
-Because Gold joins CRM category IDs to the ERP master, records with an unmatched identifier can have NULL category attributes. The mismatch has not been silently corrected. It requires source-owner confirmation or a documented mapping rule.
+The Gold product view uses a `LEFT JOIN` from `silver.crm_prd_info.cat_id` to `silver.erp_px_cat_g1v2.id`. An unmatched category identifier can therefore leave the category, subcategory, and maintenance attributes NULL for the affected product row.
+
+**Handling decision:** The mismatch has not been silently corrected. It needs an authoritative source mapping or confirmation before a mapping rule is added.
 
 ### 3. Gender source precedence
 
-The customer dimension uses CRM gender as the primary value and ERP gender as a fallback when CRM contains `n/a`. This is a source-precedence rule selected for the project. A production implementation should confirm this rule with the business or data owner and document how conflicting values are resolved.
+The customer dimension treats CRM gender as the primary value and ERP gender as a fallback when the CRM value is `n/a` or does not satisfy the primary-source condition.
+
+**Handling decision:** This precedence is implemented in SQL but is still a project-level assumption. A production model should obtain confirmation from the relevant business or data owner.
 
 ---
 
-## Design decisions and limitations
+## Implementation decisions and limitations
 
-The current implementation is appropriate for demonstrating a SQL Server warehouse workflow. The following limitations should be understood before using the design as a production template.
+The current implementation is suitable as a learning project and a demonstration of a layered SQL Server warehouse. It should not be treated as production-ready without addressing the following items.
 
-1. **Surrogate keys are generated in views with `ROW_NUMBER()`.** These keys are calculated when the view is queried. They are not persisted and are not guaranteed to remain stable if source rows are added, removed, or the ordering changes. Production dimensions commonly use persisted surrogate keys and controlled key assignment.
-2. **Gold objects are views, not persisted tables.** Their results are calculated when queried. This keeps the tutorial implementation simple but can have performance implications as data volume and transformation complexity grow.
-3. **The customer gender precedence is a project assumption.** It should be approved by a business data owner before production use.
-4. **The negative-price correction assumes sign errors.** Real sales systems may use negative values for returns or credits. The rule must be validated against business semantics.
-5. **Date anomalies remain unresolved.** NULL order dates are retained rather than replaced with inferred dates.
-6. **The CRM/ERP product category mismatch remains unresolved.** Unmatched category attributes should be monitored until an authoritative mapping is available.
-7. **The current model does not include a dedicated date dimension.** A `dim_date` can be added when reporting requirements call for calendar attributes, fiscal periods, holidays, or role-playing date relationships.
-8. **Automated orchestration and monitoring are not implemented.** The current workflow is executed through SQL scripts and stored procedures.
-9. **Data lineage and load audit tables are documented, not implemented as a full metadata framework.** A production pipeline should persist load timestamps, batch identifiers, row counts, errors, and data-quality outcomes.
+1. **Database initialisation is destructive.** `init_database.sql` drops and recreates the entire `DataWarehouse` database if it already exists.
+2. **DDL scripts drop existing tables.** Both Bronze and Silver DDL files drop and recreate their respective tables. Re-running them removes the data in those tables.
+3. **Bronze ingestion has limited failure propagation.** The Bronze procedure prints errors in its `CATCH` block but does not rethrow them. It also has no transaction across the six table loads.
+4. **Silver refresh is not atomic across all tables.** The Silver procedure rethrows errors but does not wrap the complete six-table refresh in a transaction. A failure may occur after some tables have been truncated and reloaded.
+5. **CSV parsing assumptions are basic.** The Bronze procedure uses a comma field terminator and does not explicitly configure a more robust CSV quoting format. Confirm compatibility with the actual source files.
+6. **Source paths are hard-coded.** The six local paths must be changed for another environment, and the SQL Server service account must be able to read them.
+7. **Surrogate keys are generated in views.** `ROW_NUMBER()` produces query-time keys; they are not stored or guaranteed to remain stable when source data changes or sort order changes. A production dimension commonly uses persisted surrogate keys and controlled key assignment.
+8. **Gold views are not materialised tables.** Their results are calculated at query time. This keeps the project straightforward but may affect performance at larger scale.
+9. **No physical foreign-key constraints are created in Gold.** The view joins represent logical dimension relationships only.
+10. **The product dimension filters out historical versions.** It keeps rows where `prd_end_dt IS NULL`. The current Gold view therefore represents the open-ended product version, not full product history.
+11. **No dedicated date dimension is implemented.** A `dim_date` could support calendar and fiscal reporting and role-playing order, shipping, and due dates.
+12. **Date validation could be more robust.** The Silver conversion checks for zero and eight-character length, but a safe conversion approach such as `TRY_CONVERT` would better handle invalid calendar dates.
+13. **Sales correction rules need business confirmation.** Treating negative prices with `ABS()` may be wrong if negatives represent returns, refunds, or credit transactions. The derived price is also stored as an integer.
+14. **The automated tests are incomplete.** The committed Gold checks do not yet include every manual validation recorded in this README. The committed Silver date check focuses on the due-date source field and does not provide a complete invalid-date test for all three sales date fields.
+15. **No orchestration, monitoring, or load audit framework is implemented.** The process is run manually through SQL scripts and stored procedures. Persistent batch logging, row-count audit, error logging, and automated scheduling are future improvements.
+16. **The repository does not include the source CSV data.** The `datasets/` directory currently contains only a placeholder. A reviewer must obtain the source files separately and configure the paths.
 
 ---
 
-## How to extend the project
+## Recommended next steps
 
-Potential next steps, in priority order:
+Suggested improvements, prioritised by practical value:
 
-1. Add a reusable Gold validation script that fails or reports clearly when uniqueness, reconciliation, or referential-integrity checks do not pass.
-2. Resolve the CRM/ERP category identifier mismatch through an approved mapping rather than an undocumented hard-coded correction.
-3. Add a persisted surrogate-key strategy if dimensions need stable keys across changing loads.
-4. Add a date dimension and connect it to order, shipping, and due dates as separate role-playing relationships.
-5. Add load logging, batch identifiers, row-count reconciliation, and error handling to ingestion procedures.
-6. Connect the Gold Star Schema to Power BI and build measures and reports using the fact and dimension tables.
-7. Add automated execution and testing through a SQL deployment or orchestration workflow.
+1. Add `.sql` extensions to `tests/quality_checks_silver` and `tests/quality_checks_gold` for clarity and syntax highlighting.
+2. Expand the committed Gold quality-check script to include business-key uniqueness, fact row-count reconciliation, order-product grain, measure calculation, NULL date, and measure-quality checks.
+3. Extend Silver date quality checks to inspect order, shipping, and due dates, and to identify invalid calendar dates safely.
+4. Replace the Bronze procedure's print-only error handling with error propagation and add a transaction or a controlled recovery strategy.
+5. Add a configurable source path strategy instead of hard-coded developer-specific paths.
+6. Add an authoritative resolution for the `CO_PE` versus `CO_PD` category mismatch.
+7. Confirm the CRM-versus-ERP gender precedence rule.
+8. Use persisted dimension tables and stable surrogate-key assignment if source data will be refreshed over time.
+9. Populate `docs/data_catalog.md` with table and column definitions, business descriptions, source mappings, and transformation rules.
+10. Add a date dimension and connect the three fact date columns as role-playing date relationships when reporting requirements are defined.
+11. Connect the Gold views to Power BI and document the semantic model, measures, and report pages.
+12. Add automated execution and validation through a repeatable deployment or orchestration process.
 
 ---
 
 ## Learning outcomes
 
-This project provides practical experience with:
+This project provides hands-on practice with:
 
-- SQL Server databases, schemas, tables, and stored procedures.
+- SQL Server databases, schemas, tables, views, and stored procedures.
 - CSV ingestion using `BULK INSERT`.
-- Bronze/Silver/Gold data architecture.
-- Data cleansing and standardisation using `TRIM`, `CASE`, `ISNULL`, and date conversion.
-- Deduplication using `ROW_NUMBER()`.
-- Window functions such as `LEAD()`.
-- Joining and integrating CRM and ERP source entities.
-- Data quality checks for NULLs, invalid values, duplicates, and unmatched keys.
-- Dimensional modelling and Star Schema design.
-- Fact-table grain, measures, surrogate keys, business keys, and degenerate dimensions.
+- Bronze, Silver, and Gold data architecture.
+- Data cleansing and standardisation with `TRIM`, `CASE`, `ISNULL`, `REPLACE`, and `SUBSTRING`.
+- Deduplication with `ROW_NUMBER()`.
+- Product versioning with `LEAD()` and effective-date boundaries.
+- Date parsing and invalid source-value handling.
+- CRM and ERP data integration using business identifiers.
+- Quality checks for duplicates, NULLs, inconsistent values, and unmatched dimension records.
+- Dimensional modelling, Star Schema, fact grain, measures, surrogate keys, and degenerate dimensions.
 - Data lineage, reproducibility, and documenting engineering trade-offs.
 
 ---
 
 ## Acknowledgements
 
-This project follows the learning approach and dataset structure of the **Data Warehouse from Scratch** tutorial by Data With Baraa:
+This project follows the learning approach and dataset structure of Data With Baraa's **Data Warehouse from Scratch** tutorial:
 
-- Video: [SQL Data Warehouse from Scratch](https://youtu.be/9GVqKuTVANE)
+- [SQL Data Warehouse from Scratch](https://youtu.be/9GVqKuTVANE)
 
-The SQL implementation, validation work, project notes, and documented decisions in this repository reflect the development work carried out as part of this project.
+The repository contains the SQL implementation and validation work developed while following and extending the learning project. The README distinguishes implemented features, observed validation results, and proposed future improvements.
 
 ---
 
 ## License and dataset note
 
-Add a repository license before presenting this project as open source. Confirm that the source dataset may be redistributed before committing the CSV files. If redistribution rights are unclear, keep the raw files out of the repository and document how a reviewer can obtain them from the original source.
+This repository includes an [MIT License](LICENSE).
+
+The source CSV files are not included in the supplied repository archive. Before publishing raw datasets, confirm that their redistribution is permitted by the dataset owner or original publisher. If redistribution rights are unclear, keep the files outside the repository and document how they can be obtained and configured locally.
