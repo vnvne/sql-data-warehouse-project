@@ -1,10 +1,10 @@
 # SQL Data Warehouse Project
 
-A SQL Server data warehouse and analytics project built with a **Bronze, Silver, and Gold** architecture. The project loads six CRM and ERP source datasets, applies data cleansing and transformation rules, integrates customer and product information, exposes an analytics-ready **Star Schema**, and applies exploratory and advanced analytical SQL to the Gold layer.
+A SQL Server data warehouse and analytics project built using a **Bronze, Silver, and Gold** architecture. The project ingests six CRM and ERP source datasets, applies data cleansing and transformation rules, integrates customer and product information, creates an analytics-ready Star Schema, and uses SQL-based exploratory and advanced analytics to investigate business performance.
 
-The repository demonstrates practical data engineering, analytics engineering, and data analysis concepts, including CSV ingestion, stored procedures, data quality checks, SQL transformations, exploratory data analysis, time-series analysis, cumulative measures, performance comparisons, segmentation, customer-level reporting, window functions, dimensional modelling, fact-table grain, surrogate keys, and data lineage.
+The project demonstrates practical data engineering and analytics engineering concepts, including CSV ingestion, stored procedures, data quality checks, SQL transformations, dimensional modelling, fact-table grain, surrogate keys, data lineage, exploratory data analysis, window functions, time-series analysis, cumulative measures, performance comparisons, segmentation, and customer-level reporting.
 
-> **Project status:** The Bronze and Silver table structures and load procedures are implemented. The three core Gold views (customer dimension, product dimension, and sales fact) are implemented. EDA and Advanced Analytics query modules are included under `scripts/eda/` and `scripts/advanced-analytics/`, with findings documented in `docs/eda_findings.md` and `docs/advanced_analytics.md`. The customer report view definition is included in `scripts/advanced-analytics/12_report_customers.sql`, and its creation was confirmed in the working SQL Server environment. Full report-output validation remains outstanding because of slow execution. A product report view is not included in the current committed scripts. The latest Gold validation run recorded **15 PASS, 1 WARN, and 0 FAIL**. The seven Pedals products now map successfully to the ERP category master through a Silver-layer standardisation rule (`CO_PE` → `CO_PD`). Nineteen invalid source order-date values remain represented as `NULL` in Silver and Gold. Power BI visual reporting remains a future step.
+> **Project status:** The Bronze and Silver table structures and load procedures are implemented. The three core Gold views, customer dimension, product dimension, and sales fact, are implemented. Six CRM and ERP source CSV datasets are included in the repository. Six EDA scripts and six Advanced Analytics scripts are organised into separate folders, with their findings documented. The customer report view definition is included in `scripts/advanced-analytics/12_report_customers.sql`, and its creation was confirmed in the working SQL Server environment. Full report-output validation remains outstanding because of slow execution. A product report view is not included in the current committed scripts. The latest Gold validation run recorded **15 PASS, 1 WARN, and 0 FAIL**. The seven Pedals products now map successfully to the ERP category master through a Silver-layer standardisation rule (`CO_PE` → `CO_PD`). Nineteen invalid source order-date values remain represented as `NULL` in Silver and Gold. Power BI dashboards are a planned future step.
 
 ---
 
@@ -14,7 +14,7 @@ The repository demonstrates practical data engineering, analytics engineering, a
 - [Technology stack](#technology-stack)
 - [Architecture](#architecture)
 - [Data lineage](#data-lineage)
-- [Source systems and tables](#source-systems-and-tables)
+- [Source systems and datasets](#source-systems-and-datasets)
 - [Repository structure](#repository-structure)
 - [Setup and execution](#setup-and-execution)
 - [Bronze layer](#bronze-layer)
@@ -36,15 +36,16 @@ The repository demonstrates practical data engineering, analytics engineering, a
 
 ### Objectives
 
-1. Load source data from CRM and ERP CSV files into Microsoft SQL Server.
+1. Load CRM and ERP source data from CSV files into Microsoft SQL Server.
 2. Preserve source-oriented records in the Bronze layer.
 3. Clean, standardise, validate, and transform the data in the Silver layer.
 4. Integrate related CRM and ERP entities using business identifiers.
 5. Create customer and product dimensions and a sales fact view in the Gold layer.
 6. Validate key uniqueness, dimension lookups, row preservation, fact-table grain, date quality, and measure calculations.
 7. Document the architecture, data lineage, transformation rules, validation evidence, and known limitations.
-8. Perform six stages of Exploratory Data Analysis and six stages of Advanced Data Analytics using the Gold views.
-9. Define a reusable customer reporting view and document its calculation logic and limitations.
+8. Perform six stages of Exploratory Data Analysis using the Gold views.
+9. Perform six stages of Advanced Data Analytics using SQL analytical techniques.
+10. Define a reusable customer reporting view and document its calculation logic and limitations.
 
 ### Current implementation at a glance
 
@@ -52,12 +53,14 @@ The repository demonstrates practical data engineering, analytics engineering, a
 |---|---|
 | Database | `DataWarehouse` |
 | Schemas | `bronze`, `silver`, `gold` |
-| Source entities | 3 CRM and 3 ERP datasets |
+| Source systems | CRM and ERP |
+| Source datasets | 6 CSV files |
 | Bronze ingestion | `BULK INSERT` through `bronze.load_bronze` |
 | Silver processing | Full-refresh transformations through `silver.load_silver` |
 | Core Gold objects | 2 dimensions and 1 fact view |
-| Analytical SQL modules | 6 EDA stages and 6 Advanced Analytics stages |
-| Report definition | Customer report view definition in `scripts/advanced-analytics/12_report_customers.sql`; creation confirmed, full output validation pending |
+| EDA | 6 analytical stages |
+| Advanced Analytics | 6 analytical stages |
+| Customer report | View definition included; creation confirmed, full output validation pending |
 | BI visualisation | Power BI planned, not implemented in this repository |
 
 ---
@@ -71,9 +74,11 @@ The repository demonstrates practical data engineering, analytics engineering, a
 | SQL development environment | SQL Server Management Studio (SSMS) |
 | Source ingestion | `BULK INSERT` |
 | Transformation | SQL tables, views, and stored procedures |
-| Modelling | Dimensional modelling and Star Schema |
+| Data architecture | Bronze, Silver, Gold |
+| Data modelling | Dimensional modelling and Star Schema |
+| Analytical SQL | CTEs, window functions, aggregations, date functions |
 | Version control | Git and GitHub |
-| Planned analytics/reporting | Power BI |
+| Planned reporting | Power BI |
 
 ---
 
@@ -121,6 +126,7 @@ flowchart TD
     CRM --> BC
     CRM --> BP
     CRM --> BS
+
     ERP --> BE1
     ERP --> BE2
     ERP --> BE3
@@ -144,11 +150,17 @@ flowchart TD
 
 ### Layer responsibilities
 
-**Bronze** is the source landing layer. It provides a place to inspect ingested source values and trace data quality issues back to the original CSV records.
+**Bronze layer**
 
-**Silver** applies the implemented cleansing and business transformation rules. It standardises identifiers and descriptions, converts date fields, removes duplicate CRM customer records, derives product validity periods, and corrects selected sales and price values.
+The Bronze layer is the source landing layer. It provides a place to inspect ingested source values and trace data quality issues back to the original CSV records.
 
-**Gold** combines the cleansed Silver tables into two descriptive dimensions and one sales fact view. The fact view uses the generated dimension keys to connect each sales record to its customer and product.
+**Silver layer**
+
+The Silver layer applies cleansing and business transformation rules. It standardises identifiers and descriptions, converts date fields, removes duplicate CRM customer records, derives product validity periods, and corrects selected sales and price values.
+
+**Gold layer**
+
+The Gold layer combines the cleansed Silver tables into two descriptive dimensions and one sales fact view. The fact view uses the generated dimension keys to connect each sales record to its customer and product.
 
 ---
 
@@ -161,9 +173,9 @@ flowchart TD
 | `cust_info.csv` | `bronze.crm_cust_info` | `silver.crm_cust_info` | `gold.dim_customers` | Customer ID, business key, name, marital status, gender, creation date |
 | `prd_info.csv` | `bronze.crm_prd_info` | `silver.crm_prd_info` | `gold.dim_products` | Product ID, product business key, name, category ID, cost, line, validity dates |
 | `sales_details.csv` | `bronze.crm_sales_details` | `silver.crm_sales_details` | `gold.fact_sales` | Order number, customer/product identifiers, dates, sales, quantity, price |
-| `CUST_AZ12.csv` | `bronze.erp_cust_az12` | `silver.erp_cust_az12` | `gold.dim_customers` | Customer identifier, birthdate, gender |
-| `LOC_A101.csv` | `bronze.erp_loc_a101` | `silver.erp_loc_a101` | `gold.dim_customers` | Customer identifier and country |
-| `PX_CAT_G1V2.csv` | `bronze.erp_px_cat_g1v2` | `silver.erp_px_cat_g1v2` | `gold.dim_products` | Category, subcategory, maintenance attribute |
+| `cust_az12.csv` | `bronze.erp_cust_az12` | `silver.erp_cust_az12` | `gold.dim_customers` | Customer identifier, birthdate, gender |
+| `loc_a101.csv` | `bronze.erp_loc_a101` | `silver.erp_loc_a101` | `gold.dim_customers` | Customer identifier and country |
+| `px_cat_g1v2.csv` | `bronze.erp_px_cat_g1v2` | `silver.erp_px_cat_g1v2` | `gold.dim_products` | Category, subcategory, maintenance attribute |
 
 ### Gold view dependencies
 
@@ -191,15 +203,15 @@ flowchart LR
 | `gold.fact_sales` | `silver.crm_sales_details` | `gold.dim_products` | `sls_prd_key = product_number` |
 | `gold.fact_sales` | `silver.crm_sales_details` | `gold.dim_customers` | `sls_cust_id = customer_id` |
 
-The Gold joins are `LEFT JOIN`s. This preserves the rows from the primary CRM or sales source if an enrichment record is missing. The current validation found no unmatched fact-to-dimension lookups in the sample dataset.
+The Gold joins use `LEFT JOIN`. This preserves rows from the primary CRM or sales source if an enrichment record is missing. The current validation found no unmatched fact-to-dimension lookups in the sample dataset.
 
 ---
 
-## Source systems and tables
+## Source systems and datasets
 
-The project uses six source CSV files, grouped into two logical systems.
+The project uses six CSV datasets, grouped into two logical systems.
 
-### CRM sources
+### CRM datasets
 
 | CSV file | Bronze table | Description |
 |---|---|---|
@@ -207,43 +219,71 @@ The project uses six source CSV files, grouped into two logical systems.
 | `prd_info.csv` | `bronze.crm_prd_info` | Product master and product-version information |
 | `sales_details.csv` | `bronze.crm_sales_details` | Sales order-line records and measures |
 
-### ERP sources
+### ERP datasets
 
 | CSV file | Bronze table | Description |
 |---|---|---|
-| `CUST_AZ12.csv` | `bronze.erp_cust_az12` | Customer demographics, including birthdate and gender |
-| `LOC_A101.csv` | `bronze.erp_loc_a101` | Customer location and country |
-| `PX_CAT_G1V2.csv` | `bronze.erp_px_cat_g1v2` | Product category reference data |
+| `cust_az12.csv` | `bronze.erp_cust_az12` | Customer demographics, including birthdate and gender |
+| `loc_a101.csv` | `bronze.erp_loc_a101` | Customer location and country |
+| `px_cat_g1v2.csv` | `bronze.erp_px_cat_g1v2` | Product category reference data |
 
-The CRM and ERP sources store related entities using different identifier formats. The Silver transformations standardise the relevant customer identifiers before the Gold joins are performed.
+### Dataset organisation
+
+The six CSV files are committed to the GitHub repository in the following locations:
+
+```text
+datasets/
+│
+├── source_crm/
+│   ├── cust_info.csv
+│   ├── prd_info.csv
+│   └── sales_details.csv
+│
+└── source_erp/
+    ├── loc_a101.csv
+    ├── cust_az12.csv
+    └── px_cat_g1v2.csv
+```
+
+The CRM and ERP sources store related entities using different identifier formats. The Silver transformations standardise the relevant customer and product identifiers before the Gold joins are performed.
 
 ---
 
 ## Repository structure
 
-The repository is organised into ingestion, transformation, analytical SQL, validation, and documentation areas. Placeholder files are shown explicitly where they remain in the repository; the source CSV datasets are not committed.
+The repository is organised into source datasets, ingestion, transformation, analytical SQL, validation, and documentation.
 
 ```text
 sql-data-warehouse-project-main/
 │
 ├── datasets/
-│   └── placeholder                         # Source CSV files are not included
+│   ├── source_crm/
+│   │   ├── cust_info.csv
+│   │   ├── prd_info.csv
+│   │   └── sales_details.csv
+│   │
+│   └── source_erp/
+│       ├── loc_a101.csv
+│       ├── cust_az12.csv
+│       └── px_cat_g1v2.csv
 │
 ├── docs/
-│   ├── data_catalog.md                     # Warehouse tables, columns and lineage
-│   ├── eda_findings.md                     # Six EDA stages, findings and interpretation
-│   ├── advanced_analytics.md               # Six advanced stages, findings and caveats
-│   └── placeholder
+│   ├── data_catalog.md
+│   ├── eda_findings.md
+│   └── advanced_analytics.md
 │
 ├── scripts/
 │   ├── bronze/
 │   │   ├── ddl_bronze.sql
 │   │   └── proc_load_bronze.sql
+│   │
 │   ├── silver/
 │   │   ├── ddl_silver.sql
 │   │   └── proc_load_silver.sql
+│   │
 │   ├── gold/
-│   │   └── ddl_gold.sql                    # Core customer, product and fact views
+│   │   └── ddl_gold.sql
+│   │
 │   ├── eda/
 │   │   ├── 01_database_exploration.sql
 │   │   ├── 02_dimensions_exploration.sql
@@ -251,28 +291,37 @@ sql-data-warehouse-project-main/
 │   │   ├── 04_measures_exploration.sql
 │   │   ├── 05_magnitude_analysis.sql
 │   │   └── 06_ranking_analysis.sql
+│   │
 │   ├── advanced-analytics/
 │   │   ├── 07_change_over_time_analysis.sql
 │   │   ├── 08_cumulative_analysis.sql
 │   │   ├── 09_performance_analysis.sql
 │   │   ├── 10_part_to_whole_analysis.sql
 │   │   ├── 11_data_segmentation.sql
-│   │   └── 12_report_customers.sql          # Customer report view definition
-│   ├── init_database.sql
-│   └── placeholder
+│   │   └── 12_report_customers.sql
+│   │
+│   └── init_database.sql
 │
 ├── tests/
 │   ├── gold/
 │   │   └── validate_gold.sql
-│   ├── silver/
-│   │   └── quality_checks_silver.sql
-│   └── placeholder
+│   └── silver/
+│       └── quality_checks_silver.sql
 │
 ├── LICENSE
 └── README.md
 ```
 
-**Repository observations:** The `datasets/` directory does not contain the six CSV files. The `docs/` directory contains the warehouse data catalog and the EDA/Advanced Analytics findings documentation. SQL analysis scripts are separated from the ingestion and modelling scripts so they can be executed after the Gold views exist. Gold validation remains under `tests/gold/validate_gold.sql`. The original Silver quality-check file in the supplied archive is `tests/silver/quality_checks_silver.sql`.
+**Repository organisation:**
+
+- `datasets/` contains the six CRM and ERP source CSV files.
+- `docs/` contains the data catalog and analytical findings.
+- `scripts/bronze/` contains the Bronze table definitions and ingestion procedure.
+- `scripts/silver/` contains the Silver table definitions and transformation procedure.
+- `scripts/gold/` contains the Gold dimension and fact view definitions.
+- `scripts/eda/` contains the six exploratory analysis scripts.
+- `scripts/advanced-analytics/` contains the six advanced analytics scripts.
+- `tests/` contains the Silver quality checks and Gold validation script.
 
 ---
 
@@ -282,10 +331,19 @@ sql-data-warehouse-project-main/
 
 - Microsoft SQL Server instance with permission to create databases, schemas, tables, and stored procedures.
 - SQL Server Management Studio (SSMS), or another client capable of executing T-SQL and recognising `GO` batch separators.
-- The six source CSV files.
+- The six source CSV files from the repository.
 - Read access for the SQL Server Database Engine service account to the CSV file paths used by `BULK INSERT`.
 
 ### 1. Prepare the source CSV files
+
+The CSV files are available in the repository under:
+
+```text
+datasets/source_crm/
+datasets/source_erp/
+```
+
+Download the six CSV files from GitHub to your local system.
 
 The current `scripts/bronze/proc_load_bronze.sql` contains these hard-coded paths:
 
@@ -298,11 +356,28 @@ D:\sql\01_datasets\source_erp\cust_az12.csv
 D:\sql\01_datasets\source_erp\px_cat_g1v2.csv
 ```
 
-Either place the CSV files at those locations or edit the six `FROM` paths in `proc_load_bronze.sql` to match the machine running the SQL Server Database Engine.
+For the current procedure to run without changing its executable paths, organise the downloaded files locally using the following structure:
 
-> **Important:** `BULK INSERT` file access is performed by the SQL Server service, not by the SSMS application. A file being visible to the Windows account running SSMS does not guarantee that the SQL Server service account can read it. Grant the service account the required filesystem permissions.
+```text
+D:\
+└── sql/
+    └── 01_datasets/
+        ├── source_crm/
+        │   ├── cust_info.csv
+        │   ├── prd_info.csv
+        │   └── sales_details.csv
+        │
+        └── source_erp/
+            ├── loc_a101.csv
+            ├── cust_az12.csv
+            └── px_cat_g1v2.csv
+```
 
-The comment at the top of the current Bronze procedure still refers to an older `C:\sql\dwh_project\01_datasets\` path. The executable `BULK INSERT` statements use the `D:\sql\01_datasets\...` paths shown above. The code paths, not the stale comment, determine where SQL Server looks for the files.
+Alternatively, edit the six `FROM` paths in `proc_load_bronze.sql` to match the local file locations.
+
+> **Important:** `BULK INSERT` file access is performed by the SQL Server Database Engine service, not by the SSMS application. A file being visible to the Windows account running SSMS does not guarantee that the SQL Server service account can read it. Grant the service account the required filesystem permissions.
+
+The comment at the top of the current Bronze procedure may refer to an older dataset location. The executable `BULK INSERT` statements determine where SQL Server looks for the files.
 
 ### 2. Initialise the database
 
@@ -341,7 +416,9 @@ With `DataWarehouse` as the active database, run:
 scripts/bronze/proc_load_bronze.sql
 ```
 
-The script creates or alters `bronze.load_bronze`, then contains an `EXEC bronze.load_bronze;` statement. Therefore, running the script also executes the load. The procedure truncates and reloads the six Bronze tables from the configured CSV paths, prints per-table and batch durations, then the script runs row-count and sample-data queries.
+The script creates or alters `bronze.load_bronze`, then contains an `EXEC bronze.load_bronze;` statement. Therefore, running the script also executes the load.
+
+The procedure truncates and reloads the six Bronze tables from the configured CSV paths, prints per-table and batch durations, then the script runs row-count and sample-data queries.
 
 The load uses `FIRSTROW = 2`, `FIELDTERMINATOR = ','`, and `TABLOCK`. The source files are expected to have a header row and a compatible comma-delimited layout.
 
@@ -392,17 +469,17 @@ tests/silver/quality_checks_silver.sql
 tests/gold/validate_gold.sql
 ```
 
-Both files contain T-SQL and should be opened and executed in a query window connected to `DataWarehouse`. The Gold validation script includes its own `USE DataWarehouse` statement. The Silver check file is stored under `tests/silver/quality_checks_silver.sql`.
+Both files contain T-SQL and should be opened and executed in a query window connected to `DataWarehouse`. The Gold validation script includes its own `USE DataWarehouse` statement.
 
 The Silver checks cover selected key, whitespace, standardisation, cost, product-date, sales, birthdate, country, and category checks. The Gold script produces a scorecard with `PASS`, `FAIL`, and `WARN` statuses, a fact-table profile, and detail queries for duplicate keys, unmatched dimensions, duplicate fact grain, calculation errors, invalid measures, missing dates, category lookup gaps, and malformed Bronze order dates.
 
-The Gold script is a repeatable, manually executed SQL validation script. It is not currently connected to a CI pipeline or a test orchestration framework. In the latest run, the 19 known NULL order dates are reported as a warning. The product category lookup check now passes after the Silver-layer `CO_PE` to `CO_PD` standardisation; any future unmatched category codes will still be reported for investigation.
+The Gold script is a repeatable, manually executed SQL validation script. It is not currently connected to a CI pipeline or a test orchestration framework. In the latest run, the 19 known NULL order dates are reported as a warning. The product category lookup check now passes after the Silver-layer `CO_PE` to `CO_PD` standardisation.
 
 ### Execution order summary
 
 ```mermaid
 flowchart TD
-    A[Prepare source CSV files and paths] --> B[init_database.sql]
+    A[Download and prepare source CSV files] --> B[init_database.sql]
     B --> C[bronze/ddl_bronze.sql]
     C --> D[bronze/proc_load_bronze.sql]
     D --> E[silver/ddl_silver.sql]
@@ -446,7 +523,7 @@ flowchart TD
 
 - The procedure is a full refresh, not an incremental load.
 - The procedure does not currently use one transaction across all six table loads. A failure partway through can leave a partially refreshed Bronze layer.
-- Its `CATCH` block prints error details but does not execute `THROW`. A calling process may therefore not receive the failure in the same way it would from the Silver procedure. Inspect the load output and row counts after execution.
+- Its `CATCH` block prints error details but does not rethrow them. A calling process may therefore not receive the failure in the same way it would from the Silver procedure. Inspect the load output and row counts after execution.
 - The procedure uses hard-coded local file paths. These must be configured for the SQL Server host and service account.
 - The `FIELDTERMINATOR = ','` configuration assumes the source CSV layout is compatible with the load options. More complex CSV quoting or embedded delimiters may require a CSV-aware import configuration.
 
@@ -573,7 +650,7 @@ The views read from Silver and are evaluated when queried.
 ```mermaid
 erDiagram
     DIM_CUSTOMERS ||--o{ FACT_SALES : customer_key
-    DIM_PRODUCTS  ||--o{ FACT_SALES : product_key
+    DIM_PRODUCTS ||--o{ FACT_SALES : product_key
 
     DIM_CUSTOMERS {
         bigint customer_key PK
@@ -629,7 +706,7 @@ Key logic:
 
 - Generates `customer_key` using `ROW_NUMBER() OVER (ORDER BY cst_id)`.
 - Exposes `cst_id` as `customer_id` and `cst_key` as `customer_number`.
-- Uses CRM gender as the primary source. When CRM gender is `n/a` or does not satisfy the `!= 'n/a'` condition, the view uses ERP gender through `COALESCE(ca.gen, 'n/a')`.
+- Uses CRM gender as the primary source. When CRM gender is `n/a`, the view uses ERP gender through `COALESCE(ca.gen, 'n/a')`.
 - Uses `LEFT JOIN`s so CRM customer rows remain present when ERP attributes are unavailable.
 
 Output attributes include customer key, customer ID, customer number, first name, last name, country, marital status, gender, birthdate, and creation date.
@@ -701,12 +778,48 @@ The EDA module contains six stages that use the existing Gold views. It does not
 |---:|---|---|
 | 1 | Database exploration | Which schemas, views, tables and columns are available? |
 | 2 | Dimensions exploration | Which customer and product categories are represented? |
-| 3 | Date exploration | What date range does the dataset cover? |
+| 3 | Date range exploration | What date range does the dataset cover? |
 | 4 | Measures exploration | What are the headline sales, order, quantity, product and customer measures? |
 | 5 | Magnitude analysis | How do revenue, quantity and entity counts vary by dimension? |
 | 6 | Ranking analysis | Which products and customers are top or bottom performers? |
 
-The SQL scripts are in [`scripts/eda/`](scripts/eda/), and the observed findings and interpretation notes are in [`docs/eda_findings.md`](docs/eda_findings.md).
+### Key EDA findings
+
+The analysis recorded the following headline metrics:
+
+| Metric | Observed value |
+|---|---:|
+| Total fact rows | 60,398 |
+| Total sales | 29,356,250 |
+| Total quantity | 60,423 |
+| Distinct orders | 27,659 |
+| Distinct customers | 18,484 |
+| Products in catalogue | 295 |
+| Distinct products sold | 130 |
+
+The dataset contains four product categories:
+
+| Category | Catalogue products |
+|---|---:|
+| Components | 134 |
+| Bikes | 97 |
+| Clothing | 35 |
+| Accessories | 29 |
+
+Revenue distribution in the current dataset:
+
+| Category | Sales amount |
+|---|---:|
+| Bikes | 28,316,272 |
+| Accessories | 700,262 |
+| Clothing | 339,716 |
+| **Total** | **29,356,250** |
+
+Components are present in the product catalogue, but no Components revenue row appeared in the current fact analysis.
+
+The SQL scripts are in [`scripts/eda/`](scripts/eda/), and the detailed observed findings and interpretation notes are in [`docs/eda_findings.md`](docs/eda_findings.md).
+
+---
 
 ## Advanced Data Analytics
 
@@ -714,16 +827,77 @@ The Advanced Analytics module builds on EDA and develops reusable analytical pat
 
 | Stage | Analysis | Main SQL techniques |
 |---:|---|---|
-| 7 | Change-Over-Time Analysis | `YEAR`, `MONTH`, `DATETRUNC`, date grouping |
-| 8 | Cumulative Analysis | `SUM() OVER`, running totals, `PARTITION BY`, window frames |
-| 9 | Performance Analysis | `AVG() OVER`, `LAG`, `CASE` |
-| 10 | Part-to-Whole Analysis | Window aggregates and percentage contribution |
-| 11 | Data Segmentation | `CASE WHEN`, ranges, customer/product grouping |
-| 12 | Customer Reporting | Customer-level reporting view definition |
+| 7 | Change-over-time analysis | `YEAR`, `MONTH`, `DATETRUNC`, date grouping |
+| 8 | Cumulative analysis | `SUM() OVER`, running totals, `PARTITION BY`, window frames |
+| 9 | Performance analysis | `AVG() OVER`, `LAG`, `CASE` |
+| 10 | Part-to-whole analysis | Window aggregates and percentage contribution |
+| 11 | Data segmentation | `CASE WHEN`, ranges, customer/product grouping |
+| 12 | Customer reporting | Customer-level reporting view definition |
 
-The SQL scripts are in [`scripts/advanced-analytics/`](scripts/advanced-analytics/), and the observed findings, customer report definition, and limitations are in [`docs/advanced_analytics.md`](docs/advanced_analytics.md).
+### Key Advanced Analytics findings
 
-**Important reporting caveats:** The customer report definition uses `GETDATE()` for age/recency, uses `DATEDIFF(MONTH, ...)` month-boundary logic, and uses integer division in some KPIs. It also filters out the 19 fact rows with NULL order dates, which represent 4,992 in sales. The customer report view was created in the working SQL Server environment, but full output validation was not completed due to slow execution. A product report view is not currently included in the committed script. See the Advanced Analytics documentation for detail.
+**Change-over-time analysis**
+
+Annual sales in the current dataset:
+
+| Year | Sales amount |
+|---:|---:|
+| 2010 | 43,419 |
+| 2011 | 7,075,088 |
+| 2012 | 5,842,231 |
+| 2013 | 16,344,878 |
+| 2014 | 45,642 |
+
+The 2010 and 2014 values represent partial years in the available dataset. They should not be compared as complete-year results.
+
+**Cumulative analysis**
+
+The cumulative sales amount across records with valid order dates ends at **29,351,258**. This is lower than total fact sales because the 19 fact rows with NULL order dates contribute another 4,992.
+
+**Performance analysis**
+
+The product performance analysis compares annual product sales with product-level average sales and the previous available year. The `LAG()` function compares the previous available row, which is not necessarily the previous calendar year when a product has missing years.
+
+**Part-to-whole analysis**
+
+| Category | Sales amount | Contribution |
+|---|---:|---:|
+| Bikes | 28,316,272 | 96.46% |
+| Accessories | 700,262 | 2.39% |
+| Clothing | 339,716 | 1.16% |
+
+The rounded percentages add to 100.01%.
+
+**Data segmentation**
+
+Product cost ranges:
+
+| Cost range | Product count |
+|---|---:|
+| Below 100 | 110 |
+| 100 to 500 | 101 |
+| 500 to 1,000 | 45 |
+| Above 1,000 | 39 |
+| **Total** | **295** |
+
+Customer segments from the implemented tutorial logic:
+
+| Segment | Customer count |
+|---|---:|
+| New | 14,631 |
+| Regular | 2,198 |
+| VIP | 1,655 |
+| **Total** | **18,484** |
+
+The customer segment definitions use purchase lifespan and total spending. The exact definitions and boundary conditions are documented in the Advanced Analytics findings file.
+
+### Customer reporting
+
+The customer report definition is included in `scripts/advanced-analytics/12_report_customers.sql`.
+
+The view was successfully created in the working SQL Server environment. Full result validation remains outstanding because the query had slow execution. Its current logic excludes the 19 records with NULL order dates, and some derived metrics use `GETDATE()`, `DATEDIFF(MONTH, ...)`, and integer division. These limitations should be considered before using the report for business decisions.
+
+The SQL scripts are in [`scripts/advanced-analytics/`](scripts/advanced-analytics/), and detailed findings, definitions, and caveats are documented in [`docs/advanced_analytics.md`](docs/advanced_analytics.md).
 
 ---
 
@@ -765,16 +939,18 @@ The following results were observed while validating the current development dat
 
 The sales total is shown as a numeric amount only. No currency label is assigned because the data currency is not documented in the repository.
 
-### Important distinction: repeatable SQL checks vs. automated test execution
+### Repeatable SQL checks versus automated test execution
 
 The repository currently contains these validation scripts:
 
 - `tests/silver/quality_checks_silver.sql`
 - `tests/gold/validate_gold.sql`
 
-The Gold script consolidates the checks performed during development, including surrogate-key and business-key uniqueness, fact-to-dimension lookups, Silver-to-Gold row-count reconciliation, order/product grain, sales arithmetic, measure quality, date quality, and category lookup diagnostics. It also reports a profile of the current Gold fact view.
+The Gold script consolidates the checks performed during development, including surrogate-key and business-key uniqueness, fact-to-dimension lookups, Silver-to-Gold row-count reconciliation, order/product grain, sales arithmetic, measure quality, date quality, and category lookup diagnostics.
 
-These checks are repeatable, but they still require a person to execute the SQL script and review its result sets in SSMS. No CI pipeline, scheduled test runner, or automated pass/fail deployment gate is configured. The latest scorecard contains 15 `PASS`, 1 `WARN`, and 0 `FAIL` results. The remaining warning is the 19 known NULL order dates. Product category lookup completeness now passes after the Silver-layer category standardisation; any future lookup gaps will be visible in the scorecard.
+These checks are repeatable, but they still require a person to execute the SQL script and review its result sets in SSMS. No CI pipeline, scheduled test runner, or automated pass/fail deployment gate is configured.
+
+The latest scorecard contains 15 `PASS`, 1 `WARN`, and 0 `FAIL` results. The remaining warning is the 19 known NULL order dates. Product category lookup completeness now passes after the Silver-layer category standardisation.
 
 ### Example queries used during development
 
@@ -888,13 +1064,15 @@ The source systems use different category identifiers for Pedals:
 - The original CRM product key yields category ID `CO_PE` in Bronze-derived data.
 - The ERP category master contains `CO_PD`, with category `Components` and subcategory `Pedals`.
 
-The Silver product transformation now standardises the CRM-derived `CO_PE` value to `CO_PD` before Gold enrichment. Bronze remains unchanged, preserving the original source value. The mapping was checked against the ERP category master, and all seven affected pedal products now return `Components / Pedals` in the product dimension. The latest Gold validation reports **0 unmatched product category rows**.
+The Silver product transformation now standardises the CRM-derived `CO_PE` value to `CO_PD` before Gold enrichment. Bronze remains unchanged, preserving the original source value. The mapping was checked against the ERP category master, and all seven affected pedal products now return `Components / Pedals` in the product dimension.
+
+The latest Gold validation reports **0 unmatched product category rows**.
 
 **Implementation note:** This is an explicit project-level cross-system mapping based on the ERP reference record and product descriptions. Obtain source-system or business-owner confirmation before treating it as an authoritative production mapping.
 
 ### 3. Gender source precedence
 
-The customer dimension treats CRM gender as the primary value and ERP gender as a fallback when the CRM value is `n/a` or does not satisfy the primary-source condition.
+The customer dimension treats CRM gender as the primary value and ERP gender as a fallback when the CRM value is `n/a`.
 
 **Handling decision:** This precedence is implemented in SQL but is still a project-level assumption. A production model should obtain confirmation from the relevant business or data owner.
 
@@ -917,9 +1095,10 @@ The current implementation is suitable as a learning project and a demonstration
 11. **No dedicated date dimension is implemented.** A `dim_date` could support calendar and fiscal reporting and role-playing order, shipping, and due dates.
 12. **Date validation could be more robust.** The Silver conversion checks for zero and eight-character length, but a safe conversion approach such as `TRY_CONVERT` would better handle invalid calendar dates.
 13. **Sales correction rules need business confirmation.** Treating negative prices with `ABS()` may be wrong if negatives represent returns, refunds, or credit transactions. The derived price is also stored as an integer.
-14. **Validation is not yet integrated into an automated test runner.** The Gold validation script consolidates the core dimensional-model and fact-quality checks, but it must still be executed manually in SSMS. The existing Silver date checks do not provide a complete invalid-date test for all three sales date fields.
+14. **Validation is not yet integrated into an automated test runner.** The Gold validation script consolidates the core dimensional-model and fact-quality checks, but it must still be executed manually in SSMS.
 15. **No orchestration, monitoring, or load audit framework is implemented.** The process is run manually through SQL scripts and stored procedures. Persistent batch logging, row-count audit, error logging, and automated scheduling are future improvements.
-16. **The repository does not include the source CSV data.** The `datasets/` directory currently contains only a placeholder. A reviewer must obtain the source files separately and configure the paths.
+16. **The datasets are included in this repository.** Anyone reproducing the project must still download or clone the CSV files to a local location accessible to their SQL Server Database Engine service and configure the paths used by `BULK INSERT`.
+17. **Dataset redistribution rights should be respected.** The repository's MIT license does not automatically grant rights to redistribute third-party datasets. Confirm the source dataset's redistribution terms before making the repository public.
 
 ---
 
@@ -927,16 +1106,16 @@ The current implementation is suitable as a learning project and a demonstration
 
 Suggested improvements, prioritised by practical value:
 
-1. Add a `.sql` extension and a consistent folder location for the existing Silver quality-check script.
-2. Extend Silver date quality checks to inspect order, shipping, and due dates, and to identify invalid calendar dates safely.
-3. Replace the Bronze procedure's print-only error handling with error propagation and add a transaction or a controlled recovery strategy.
-4. Add a configurable source path strategy instead of hard-coded developer-specific paths.
-5. Obtain source-system or business-owner confirmation for the implemented `CO_PE` → `CO_PD` category standardisation before production use, and maintain the mapping as an explicit, governed rule.
-6. Confirm the CRM-versus-ERP gender precedence rule.
-7. Use persisted dimension tables and stable surrogate-key assignment if source data will be refreshed over time.
-8. Add a date dimension and connect the three fact date columns as role-playing date relationships when reporting requirements are defined.
-9. Connect the Gold views to Power BI and document the semantic model, measures, and report pages.
-10. Add automated execution of the validation scripts through CI or a repeatable orchestration process.
+1. Extend Silver date quality checks to inspect order, shipping, and due dates, and to identify invalid calendar dates safely.
+2. Replace the Bronze procedure's print-only error handling with error propagation and add a transaction or a controlled recovery strategy.
+3. Add a configurable source path strategy instead of hard-coded developer-specific paths.
+4. Obtain source-system or business-owner confirmation for the implemented `CO_PE` → `CO_PD` category standardisation before production use, and maintain the mapping as an explicit, governed rule.
+5. Confirm the CRM-versus-ERP gender precedence rule.
+6. Use persisted dimension tables and stable surrogate-key assignment if source data will be refreshed over time.
+7. Add a date dimension and connect the three fact date columns as role-playing date relationships when reporting requirements are defined.
+8. Connect the Gold views to Power BI and document the semantic model, measures, and report pages.
+9. Add automated execution of the validation scripts through CI or a repeatable orchestration process.
+10. Improve the customer report view's calculation precision, date logic, and query performance, then validate its output.
 
 ---
 
@@ -973,6 +1152,6 @@ The repository contains the SQL implementation and validation work developed whi
 
 ## License and dataset note
 
-This repository includes an [MIT License](LICENSE).
+This repository includes an [MIT License](LICENSE) for the project code.
 
-The source CSV files are not included in the supplied repository archive. Before publishing raw datasets, confirm that their redistribution is permitted by the dataset owner or original publisher. If redistribution rights are unclear, keep the files outside the repository and document how they can be obtained and configured locally.
+The six source CSV files are included in the `datasets/` directory for project reproducibility. The MIT license applies to the repository code, not automatically to third-party source datasets. Confirm the original dataset's redistribution terms before sharing the repository publicly.
